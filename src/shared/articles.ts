@@ -1,0 +1,80 @@
+import type { Chat, ChatEvent, ChatInput, ChatSummary, Reference } from './chat'
+import type { Settings } from './settings'
+import type { Project, ProjectInput } from './projects'
+import type { Workflow } from './workflows'
+import type { ContextPreview, TurnOptions } from './paper-agent'
+
+/** Background translation progress, stored with the article entry. */
+export type TranslationState = { status: 'running' | 'done' | 'failed' | 'stopped'; done: number; total: number; detail?: string; target: string }
+export type ArticleStatus = 'queued' | 'uploading' | 'parsing' | 'downloading' | 'ready' | 'failed'
+export type Article = {
+  id: string; title: string; source: 'pdf' | 'url'; url?: string; created: number
+  status: ArticleStatus; detail?: string
+  /** True while a re-parse runs on an article that is still readable. */
+  reparsing?: boolean
+  translation?: TranslationState
+}
+/** Highlight and text colours are stored as names so each theme can render its own shade. */
+export const markColors = ['yellow', 'green', 'blue', 'pink', 'purple', 'red'] as const
+export type MarkColor = typeof markColors[number]
+export type MarkKind = 'bold' | 'underline' | 'highlight' | 'color'
+export type Mark = { id: string; block: string; start: number; end: number; kind: MarkKind; color?: MarkColor; text?: string }
+export type ArticleNote = { id: string; block: string; body: string; answer?: string }
+/** One item of MinerU's `content_list.json` (V1); kept loosely typed because fields vary by backend. */
+export type ContentItem = Record<string, unknown> & { type: string }
+export type ArticleContent = {
+  markdown: string; assets: Record<string, string>; contentList?: ContentItem[]
+  notes: ArticleNote[]; marks: Mark[]
+}
+export type Secrets = { mineru: boolean; deepseek: boolean; translate: boolean }
+/** Block id → translated markdown (formulas restored). */
+export type Translations = Record<string, string>
+
+export interface MarginAPI {
+  projects(): Promise<Project[]>
+  saveProject(input: ProjectInput, id?: string): Promise<Project>
+  deleteProject(id: string): Promise<void>
+
+  list(): Promise<Article[]>
+  importPdf(): Promise<Article | null>
+  importUrl(url: string, format: 'pdf' | 'html'): Promise<Article>
+  retry(id: string): Promise<void>
+  reparse(id: string): Promise<void>
+  rename(id: string, title: string): Promise<void>
+  remove(id: string): Promise<void>
+  read(id: string): Promise<ArticleContent>
+  saveNote(id: string, block: string, body: string, noteId?: string): Promise<ArticleNote>
+  deleteNote(id: string, noteId: string): Promise<void>
+  explain(id: string, noteId: string): Promise<ArticleNote>
+  mark(id: string, mark: Omit<Mark, 'id'>): Promise<Mark[]>
+  unmark(id: string, block: string, start: number, end: number): Promise<Mark[]>
+  exportMarkdown(id: string): Promise<boolean>
+  exportAllNotes(): Promise<boolean>
+  translation(id: string): Promise<Translations>
+  translate(id: string, restart?: boolean): Promise<void>
+  cancelTranslation(id: string): Promise<void>
+
+  settings(): Promise<Settings>
+  saveSettings(settings: Settings): Promise<Settings>
+  secrets(): Promise<Secrets>
+  setSecret(service: keyof Secrets, value: string): Promise<void>
+  testModel(): Promise<string>
+  piAgentPath(): Promise<string>
+  choosePiExecutable(reset?: boolean): Promise<string | null>
+  testProxy(): Promise<string>
+  testTranslation(): Promise<string>
+  dataPath(): Promise<string>
+  revealData(): Promise<void>
+  clearCache(): Promise<void>
+
+  chats(): Promise<ChatSummary[]>
+  chat(id: string): Promise<Chat>
+  createChat(input?: ChatInput): Promise<Chat>
+  renameChat(id: string, title: string): Promise<void>
+  deleteChat(id: string): Promise<void>
+  send(id: string, content: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions): Promise<Chat>
+  previewChat(id: string, content: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions): Promise<ContextPreview>
+  regenerate(id: string): Promise<Chat>
+  stop(id: string): Promise<void>
+  onChatEvent(listener: (event: ChatEvent) => void): () => void
+}

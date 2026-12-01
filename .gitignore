@@ -1,0 +1,11 @@
+node_modules/
+out/
+dist/
+release/
+pi-session-*.html
+*.secret
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+!.env.example

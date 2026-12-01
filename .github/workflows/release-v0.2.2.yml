@@ -1,0 +1,53 @@
+name: Publish Margin v0.2.2
+
+on:
+  # GitHub Actions cron is UTC. First target: 2026-12-02 08:00 Asia/Shanghai.
+  schedule:
+    - cron: '0,10,25 0 2 12 *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-margin-v0.2.2
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.2.2
+      NOT_BEFORE: '2026-12-02T00:00:00Z'
+      NOT_AFTER: '2026-12-03T00:00:00Z'
+    steps:
+      - name: Publish the verified draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          now=$(date -u +%s)
+          if (( now < $(date -u -d "$NOT_BEFORE" +%s) || now >= $(date -u -d "$NOT_AFTER" +%s) )); then
+            echo 'Outside the planned release window; no changes made.'
+            exit 0
+          fi
+          # Listing with write access returns drafts; do not rely on the public tag lookup.
+          info=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" | jq -ce --arg tag "$TAG" '
+            [.[][] | select(.tag_name == $tag)] | if length == 1 then .[0] else error("Expected exactly one release for " + $tag) end
+          ')
+          if jq -e '.draft == false' <<<"$info" >/dev/null; then
+            echo 'Already published.'
+            exit 0
+          fi
+          if ! jq -e --arg tag "$TAG" '
+              .tag_name == $tag and .draft and .prerelease and (.assets | length) == 3 and
+              ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] | sort) ==
+              (["Margin-0.2.2-mac-arm64.dmg", "Margin-0.2.2-win-x64-Setup.exe", "SHA256SUMS.txt"] | sort)
+            ' <<<"$info" >/dev/null; then
+            echo 'Draft does not contain exactly the three expected release assets.' >&2
+            exit 1
+          fi
+          id=$(jq -er '.id | numbers' <<<"$info")
+          gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --silent

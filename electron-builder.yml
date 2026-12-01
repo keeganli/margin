@@ -1,0 +1,35 @@
+appId: org.margin.academic
+productName: Margin
+asar: true
+npmRebuild: false
+publish: null
+directories:
+  output: release
+  buildResources: packaging
+files:
+  - out/**/*
+  - package.json
+mac:
+  category: public.app-category.education
+  icon: packaging/icon.png
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  target:
+    - target: dmg
+      arch: arm64
+dmg:
+  sign: false
+win:
+  icon: packaging/icon.png
+  signExecutable: false
+  target:
+    - target: nsis
+      arch: x64
+nsis:
+  artifactName: ${productName}-${version}-win-${arch}-Setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Margin
