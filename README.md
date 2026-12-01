@@ -10,6 +10,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-25234c?style=flat" alt="macOS Apple Silicon" />
   <img src="https://img.shields.io/badge/Windows-x64-51468b?style=flat" alt="Windows x64" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-51468b?style=flat" alt="MIT 许可证" /></a>
 </p>
 
 <h3 align="center"><a href="https://github.com/keeganli/margin/releases">下载 Margin</a></h3>
@@ -49,3 +50,5 @@
 目前是试装版：Mac 安装包未公证，Windows 安装包无正式签名、尚未在 Windows 真机试装。见 [安装与校验说明](docs/distribution.md)。
 
 [问题与建议](https://github.com/keeganli/margin/issues) · [从源码构建](docs/distribution.md#构建) · [设计说明](docs/project-agent-design.md)
+
+Margin 采用 [MIT 许可证](LICENSE)。示例截图中的论文文字与第三方依赖沿用各自的权利与许可。
