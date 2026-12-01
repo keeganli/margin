@@ -1,59 +1,51 @@
-# Margin · 学术阅读工作区
+<h1 align="center">
+  <img src="packaging/icon.png" alt="Margin 图标" width="62" valign="middle" /> Margin
+</h1>
 
-Margin 是一个本地优先的桌面论文阅读器。把 PDF 或公开网页导入后，你可以按段落阅读、批注、对照翻译，也可以让 Agent 结合论文原文讲解，并从回答跳回证据所在的位置。
+<p align="center">
+  <strong>读论文、做批注，也能在原文旁提问。</strong><br />
+  一个本地优先的学术阅读工作区。
+</p>
 
-## 下载与安装
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-25234c?style=flat" alt="macOS Apple Silicon" />
+  <img src="https://img.shields.io/badge/Windows-x64-51468b?style=flat" alt="Windows x64" />
+</p>
 
-查看 [GitHub Releases](../../releases) 下载对应平台的试装包和 `SHA256SUMS.txt`。从源码构建的安装包在 `release/`，不会提交到 Git。
+<h3 align="center"><a href="https://github.com/keeganli/margin/releases">下载 Margin</a></h3>
 
-| 平台 | 安装文件 | 安装方式 |
-| --- | --- | --- |
-| macOS · Apple Silicon | `Margin-<版本>-mac-arm64.dmg` | 打开磁盘映像，将 `Margin.app` 拖到「应用程序」，再从那里启动 |
-| Windows · x64 | `Margin-<版本>-win-x64-Setup.exe` | 运行安装程序，按向导完成安装 |
+<p align="center">
+  <a href="docs/assets/readme-reader.webp"><img src="docs/assets/readme-reader.webp" alt="Margin 的论文目录和中英双语阅读界面" width="960" /></a>
+</p>
 
-当前是早期试装版：Mac 版使用临时签名，未做 Apple 公证；Windows 版没有正式签名，尚未在 Windows 真机上实装验证。不要为试装关闭系统保护。详细步骤及校验方法见 [构建与试装](docs/distribution.md)。安装版无需预装 Node.js；使用本机 Pi 后端时，Pi 需要另行安装和授权。
+## 在一个窗口里读懂论文
 
-## 五分钟上手
+<table>
+  <tr>
+    <td width="45%" valign="middle">
+      <h3>在段落旁留下想法</h3>
+      把 PDF 或公开网页变成可以连续阅读的文章。切换原文、双语或对照视图；在原文上划线，在段落旁记下疑问。下次从批注栏一点，就能回到那段文字。
+    </td>
+    <td width="55%" valign="middle"><a href="docs/assets/readme-notes.webp"><img src="docs/assets/readme-notes.webp" alt="在中英双语段落下直接写笔记" width="100%" /></a></td>
+  </tr>
+  <tr>
+    <td width="45%" valign="middle">
+      <h3>让 Agent 回到原文</h3>
+      选中一段提问，或直接说「讲解文章」。可以追问方法、公式和实验结果；回答中的引用可以点回论文，不用来回找证据。支持 DeepSeek 和本机 Pi。
+    </td>
+    <td width="55%" valign="middle"><a href="docs/assets/readme-agent.webp"><img src="docs/assets/readme-agent.webp" alt="Margin 的论文研究导师对话和引用输入框" width="100%" /></a></td>
+  </tr>
+</table>
 
-1. 打开 **设置 → 用户手册**。手册可离线查看和搜索。
-2. 在 **设置 → 解析** 填写自己的 MinerU API Key，然后导入 PDF，或粘贴公开 HTTPS 的 PDF／网页链接。上传 PDF 前会请你确认。
-3. 从左栏打开解析完成的论文。选中文本可标记或写笔记，左栏目录和批注可跳回段落。
-4. 左侧「工作区」的 `+` 用来建项目；右上 `+` 用来打开多篇论文或 Agent 对话标签。同一篇论文可以加入多个项目，不复制正文或笔记。
-5. 如果要用 Agent，在 **设置 → 模型** 配置 DeepSeek 或本机 Pi 并测试连接。打开论文的侧边对话，输入「讲解文章」；要核对证据，可以问「请核对原文」。
+- **按项目组织阅读**：从文库选多篇论文加入项目，在不同论文与对话标签之间切换，重启后接着读。
+- **把笔记带走**：导出 Markdown、配图和笔记。已解析的论文和批注留在本机，可以离线查看。
 
-## 能做什么
+<sub>截图示例论文：Vaswani et al., <a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a>。</sub>
 
-- **阅读与标记**：按段落滚动，查看目录、表格、公式和图片；支持搜索、加粗、划线、高亮和段落笔记。
-- **项目与标签**：项目独立保留打开的论文和对话标签、阅读位置；删除项目不会删除全库论文或笔记。
-- **论文 Agent**：用 `@` 引用论文、段落或笔记。问答附原文证据，可点击引用回跳，也可把回答存成段落笔记。不预先把论文发给模型做后台分析；只有明确要求查证时才使用只读核对工具。
-- **翻译**：可配置翻译 API，默认支持腾讯 TokenHub `hy-mt3-pro`。支持原文、双语、左右对照和仅译文视图。
-- **导出**：文章可导出 Markdown、配图、标记和笔记，也可导出全库笔记汇总。译文缓存不会随文章一并导出。
+## 开始使用
 
-键盘快捷键：`⌘K / Ctrl+K` 打开命令栏，`⌘F / Ctrl+F` 搜文章，`⌘J / Ctrl+J` 打开侧边对话。支持自定义快捷键。
+从 [Releases](https://github.com/keeganli/margin/releases) 下载 Apple Silicon Mac 的 `.dmg`，或 Windows x64 的 `-Setup.exe`。打开应用后，可直接查看 **设置 → 用户手册**。导入论文需要自己的 MinerU API Key；翻译和模型可按需配置。
 
-## 数据与隐私
+目前是试装版：Mac 安装包未公证，Windows 安装包无正式签名、尚未在 Windows 真机试装。见 [安装与校验说明](docs/distribution.md)。
 
-论文解析结果、项目、笔记和对话保存在本机，可从 **设置 → 数据** 查看位置。Mac 安装版默认目录是 `~/Library/Application Support/Margin/`；从源码启动的开发版使用独立的 `Margin Dev/`。API Key 使用系统安全存储加密，不应写入源码或会话导出。
-
-已解析的论文可以离线阅读和批注。导入、翻译和模型问答按你选择的服务联网：MinerU 会收到要解析的文件或链接；翻译服务会收到正文片段；模型会收到发送的消息、引用及相关历史。如果 Pi 连接云端模型，在本机运行 Pi 并不意味着离线。
-
-## 开发与发布
-
-项目使用 Electron、electron-vite、React 和 TypeScript，建议 Node.js 24 LTS。
-
-```sh
-npm ci
-npm run dev            # 本地开发
-npm test               # 单元测试
-npm run build          # 类型检查与生产构建
-```
-
-在 Apple Silicon Mac 上运行 `npm run dist:mac` 构建 DMG，运行 `npm run dist:win` 构建 Windows x64 安装程序，或运行 `npm run dist` 构建两个平台。`npm run release:checksums` 为当前版本生成 SHA-256 文件。开发过程、架构和发布注意事项参见 [发行说明](docs/distribution.md) 与 [Agent 设计](docs/project-agent-design.md)。
-
-如果旧版 `npm run dev` 占用了安装版的启动锁，先回到终端按 `Ctrl+C`，再打开「应用程序」里的 Margin。0.2.2 起开发版和安装版不会再共用数据目录。
-
-## 反馈和许可
-
-欢迎通过 [Issues](../../issues) 反馈。请附应用版本、操作系统和最短复现步骤，不要附上 API Key、私有论文或含个人数据的聊天导出。
-
-项目的开源许可证尚未确定；在选定许可证前，公开可读不等于已经授权再分发或修改。第三方依赖沿用自己的许可证。
+[问题与建议](https://github.com/keeganli/margin/issues) · [从源码构建](docs/distribution.md#构建) · [设计说明](docs/project-agent-design.md)
