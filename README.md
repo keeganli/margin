@@ -45,7 +45,14 @@
 
 ## 开始使用
 
-从 [Releases](https://github.com/keeganli/margin/releases) 下载 Apple Silicon Mac 的 `.dmg`，或 Windows x64 的 `-Setup.exe`。打开应用后，可直接查看 **设置 → 用户手册**。导入论文需要自己的 MinerU API Key；翻译和模型可按需配置。
+从 [Releases](https://github.com/keeganli/margin/releases) 下载 Apple Silicon Mac 的 `.dmg`，或 Windows x64 的 `-Setup.exe`。打开应用后，可直接查看 **设置 → 用户手册**。
+
+### 首次配置
+
+1. **导入论文 · MinerU**：登录 [MinerU Token 管理](https://mineru.net/apiManage/token)，创建并复制 API Token。在 Margin 打开 **设置 → 解析**，粘贴到 **API Key** 并保存。之后就可以导入 PDF 或公开网页链接。
+2. **双语阅读（可选）· 腾讯云 Hy-MT**：登录 [腾讯云 TokenHub 模型控制台](https://console.cloud.tencent.com/tokenhub/models/detail?modelId=hy-mt2-lite&regionId=1&from=all)，开通要用的翻译模型并创建 **TokenHub API Key**。在 Margin 打开 **设置 → 翻译**，填入 Key，保留 Base URL `https://tokenhub.tencentmaas.com/v1`，选择目标语言，再点 **测试翻译**。
+
+Margin 默认翻译模型是 `hy-mt3-pro`。上面的腾讯云链接打开的是 `hy-mt2-lite` 页面；如果使用该模型，请把 **设置 → 翻译 → 模型** 改为控制台显示的 API 模型 ID。
 
 目前是试装版：Mac 安装包未公证，Windows 安装包无正式签名、尚未在 Windows 真机试装。见 [安装与校验说明](docs/distribution.md)。
 
