@@ -70,7 +70,7 @@ export const defaultSettings: Settings = {
   },
   reading: { defaultTab: 'toc', notesCollapsed: false, imageMaxWidth: 100, view: 'bilingual' },
   model: { backend: 'deepseek', piPath: '', piModel: 'openai-codex/gpt-5.6-sol', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', thinking: true, effort: 'high', fullTextLimit: 400_000 },
-  parsing: { modelVersion: 'vlm', language: 'ch', ocr: false, formula: true, table: true },
+  parsing: { modelVersion: 'pipeline', language: 'ch', ocr: true, formula: true, table: true },
   translation: { baseUrl: 'https://tokenhub.tencentmaas.com/v1', model: 'hy-mt3-pro', target: '简体中文', auto: true, concurrency: 4 },
   network: { proxy: '' },
   shortcuts: {
