@@ -9,6 +9,7 @@ directories:
 files:
   - out/**/*
   - package.json
+  - LICENSE
 mac:
   category: public.app-category.education
   icon: packaging/icon.png
