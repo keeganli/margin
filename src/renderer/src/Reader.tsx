@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Baseline, Bold, ChevronDown, ChevronUp, Copy, Eraser, Highlighter, MessageSquarePlus, MessageSquareText, Quote, Underline, X } from 'lucide-react'
 import { markColors, type ArticleContent, type ArticleNote, type MarkColor, type MarkKind, type Mark, type Translations } from '../../shared/articles'
-import type { Block } from '../../shared/blocks'
+import { blockSource, type Block } from '../../shared/blocks'
 import type { Reference } from '../../shared/chat'
 import type { TranslationView } from '../../shared/settings'
 import { units } from '../../shared/translate'
@@ -57,6 +57,7 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
   const [gallery, setGallery] = useState<Gallery | null>(null)
   const translatable = useMemo(() => new Set(units(blocks).map((u) => u.id)), [blocks])
   const marksBy = useMemo(() => groupBy(content.marks), [content.marks])
+  const damagedBlock = useMemo(() => blocks.find((block) => blockSource(block).includes('\uFFFD')), [blocks])
 
   // Size figures from their pixel size relative to a full-width figure (~950 px in MinerU crops), so
   // small inline graphics stay small and large figures fill the page without being upscaled.
@@ -209,6 +210,7 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
 
   return (
     <div className="reader">
+      {damagedBlock && <div className="parsed-note" role="status"><span>解析原文含替代字符「�」，公式或符号请对照原 PDF。</span><button onClick={() => scrollTo(damagedBlock.id)}>定位首处</button></div>}
       {find && (
         <div className="findbar" role="search">
           <input ref={findInput} autoFocus value={find.query} placeholder="在文章中查找" onChange={(e) => setFind({ query: e.target.value, index: 0, count: find.count })}
