@@ -52,9 +52,13 @@
 1. **导入论文 · MinerU**：登录 [MinerU Token 管理](https://mineru.net/apiManage/token)，创建并复制 API Token。在 Margin 打开 **设置 → 解析**，粘贴到 **API Key** 并保存。之后就可以导入 PDF 或公开网页链接。
 2. **双语阅读（可选）· 腾讯云 Hy-MT**：登录 [腾讯云 TokenHub 模型控制台](https://console.cloud.tencent.com/tokenhub/models/detail?modelId=hy-mt2-lite&regionId=1&from=all)，开通要用的翻译模型并创建 **TokenHub API Key**。在 Margin 打开 **设置 → 翻译**，填入 Key，保留 Base URL `https://tokenhub.tencentmaas.com/v1`，选择目标语言，再点 **测试翻译**。
 
-Margin 默认翻译模型是 `hy-mt3-pro`。上面的腾讯云链接打开的是 `hy-mt2-lite` 页面；如果使用该模型，请把 **设置 → 翻译 → 模型** 改为控制台显示的 API 模型 ID。
+   Margin 默认翻译模型是 `hy-mt3-pro`。上面的腾讯云链接打开的是 `hy-mt2-lite` 页面；如果使用该模型，请把 **设置 → 翻译 → 模型** 改为控制台显示的 API 模型 ID。
 
-目前是试装版：Mac 安装包未公证，Windows 安装包无正式签名、尚未在 Windows 真机试装。见 [安装与校验说明](docs/distribution.md)。
+3. **Agent 问答（可选）· DeepSeek 或本机 Pi**：打开 **设置 → 模型**，在 **Agent 后端** 中二选一，配置后点 **测试连接**。
+   - **DeepSeek（默认）**：在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key，粘贴到 Margin 并保存。保留默认 Base URL `https://api.deepseek.com`，选择 `deepseek-flash` 或 `deepseek-v4-pro`。
+   - **本机 Pi**：先在本机安装 Pi，再按设置页提示在终端使用 Margin 的独立授权目录登录模型提供商。用 `pi --list-models` 查看可用模型，在 **Pi 模型** 填写 `provider/model`。Pi 在本机转发；使用云端模型时，随请求发送的文章引用和对话历史仍会发给对应服务商。
+
+见 [安装与校验说明](docs/distribution.md)。
 
 [问题与建议](https://github.com/keeganli/margin/issues) · [从源码构建](docs/distribution.md#构建) · [设计说明](docs/project-agent-design.md)
 
