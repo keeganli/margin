@@ -153,27 +153,27 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
           <Row label="目标语言" hint="更改后需要重新翻译"><select value={t.target} onChange={(e) => update('translation', { target: e.target.value })}>{targetLanguages.map((lang) => <option key={lang} value={lang}>{lang}</option>)}</select></Row>
           <Row label="导入后自动翻译" hint="解析完成后在后台翻译全文"><Toggle value={t.auto} onChange={(auto) => update('translation', { auto })} /></Row>
           <Row label="并发请求数" hint="越大越快，过大可能被限流"><Slider value={t.concurrency} min={1} max={8} step={1} onChange={(concurrency) => update('translation', { concurrency })} /></Row>
-          <Row label="连接测试"><button onClick={() => test('translation', api.testTranslation)}>测试翻译</button><span className="status">{status.translation}</span></Row>
+          <Row label="连接测试" hint="翻译请求始终直连"><button onClick={() => test('translation', api.testTranslation)}>测试翻译</button><span className="status">{status.translation}</span></Row>
           <p className="hint">翻译以段落为单位进行，公式、代码、参考文献和作者信息不翻译。段落原文改变（例如重新解析）后，只会补译变化的部分。</p>
         </>}
 
         {section === 'parsing' && <>
           <h2>解析（MinerU）</h2>
           <Row label="API Key"><SecretField service="mineru" configured={secrets.mineru} onSaved={onSecrets} onError={onError} /></Row>
-          <Row label="解析模型" hint="对新导入和重新解析生效"><Segmented value={p.modelVersion} onChange={(modelVersion) => update('parsing', { modelVersion })} options={[['vlm', 'VLM（推荐）'], ['pipeline', 'Pipeline']]} /></Row>
+          <Row label="解析模型" hint="对新导入和重新解析生效"><Segmented value={p.modelVersion} onChange={(modelVersion) => update('parsing', { modelVersion })} options={[['pipeline', 'Pipeline（默认）'], ['vlm', 'VLM']]} /></Row>
           <Row label="文档语言"><select value={p.language} onChange={(e) => update('parsing', { language: e.target.value })}>{languages.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></Row>
-          <Row label="OCR" hint="扫描件或无法选中文字的 PDF"><Toggle value={p.ocr} onChange={(ocr) => update('parsing', { ocr })} /></Row>
+          <Row label="OCR" hint="默认开启；可尝试修复缺字和扫描件，原生 PDF 也可按需关闭"><Toggle value={p.ocr} onChange={(ocr) => update('parsing', { ocr })} /></Row>
           <Row label="公式识别" hint="VLM 下只影响行内公式"><Toggle value={p.formula} onChange={(formula) => update('parsing', { formula })} /></Row>
           <Row label="表格识别"><Toggle value={p.table} onChange={(table) => update('parsing', { table })} /></Row>
         </>}
 
         {section === 'network' && <>
           <h2>网络</h2>
-          <Row label="HTTP 代理" hint="MinerU 与 DeepSeek 请求都走这里；留空则使用系统代理">
+          <Row label="HTTP 代理" hint="DeepSeek 使用此代理；留空跟随系统。MinerU 和翻译服务始终直连。">
             <input className={validProxy(proxy.trim()) ? '' : 'invalid'} value={proxy} placeholder="http://127.0.0.1:7890" onChange={(e) => setProxy(e.target.value)}
               onBlur={() => validProxy(proxy.trim()) ? update('network', { proxy: proxy.trim() }) : setProxy(settings.network.proxy)} />
           </Row>
-          <Row label="连接测试"><button onClick={() => test('proxy', api.testProxy)}>测试访问 MinerU</button><span className="status">{status.proxy}</span></Row>
+          <Row label="MinerU 直连" hint="只测试网络，不上传论文或校验 API Key"><button onClick={() => test('mineru', api.testMineru)}>测试 MinerU 直连</button><span className="status">{status.mineru}</span></Row>
         </>}
 
         {section === 'data' && <>

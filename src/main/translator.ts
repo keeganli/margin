@@ -53,7 +53,7 @@ export class Translator {
     void this.run(id, controller.signal).catch((error: unknown) => {
       if (!this.host.exists(id)) return
       const previous = this.host.state(id)
-      const message = controller.signal.aborted ? '已停止。' : error instanceof Error ? (error.message === 'fetch failed' || /net::/.test(error.message) ? '无法连接翻译服务，请检查网络或代理。' : error.message.slice(0, 300)) : '翻译失败。'
+      const message = controller.signal.aborted ? '已停止。' : error instanceof Error ? (error.message === 'fetch failed' || /net::/.test(error.message) ? '无法直连翻译服务，请检查网络和翻译 Base URL。' : error.message.slice(0, 300)) : '翻译失败。'
       this.host.setTranslation(id, { status: controller.signal.aborted ? 'stopped' : 'failed', done: previous?.done ?? 0, total: previous?.total ?? 0, target: this.config().target, detail: message })
     }).finally(() => this.running.delete(id))
   }

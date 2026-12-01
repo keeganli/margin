@@ -288,7 +288,7 @@ export class Articles {
     this.running.add(id)
     void this.run(id).catch((error: unknown) => {
       if (!this.running.has(id) || !this.entries.some((entry) => entry.id === id)) return
-      const message = error instanceof Error ? (error.message === 'fetch failed' || /net::/.test(error.message) ? '无法连接 MinerU，请检查网络或代理后重试。' : error.message.slice(0, 350)) : '解析失败。'
+      const message = error instanceof Error ? (error.message === 'fetch failed' || /net::/.test(error.message) ? '无法直连 MinerU，请检查网络后重试。' : error.message.slice(0, 350)) : '解析失败。'
       if (this.get(id).reparsing) this.patch(id, { reparsing: false, job: undefined, detail: `重新解析失败：${message}` })
       else this.patch(id, { status: 'failed', detail: message })
     }).finally(() => this.running.delete(id)).catch(() => {})
