@@ -59,7 +59,7 @@ function revealWindow(): void {
   if (window.isVisible()) window.focus()
 }
 
-/** Routes app traffic (MinerU, DeepSeek) through the configured proxy, or the system proxy when empty. */
+/** DeepSeek follows the configured proxy or system settings. MinerU and translation use direct sessions. */
 async function applyProxy(settings: Settings): Promise<void> {
   const proxy = settings.network.proxy
   await session.defaultSession.setProxy(proxy ? { mode: 'fixed_servers', proxyRules: proxy, proxyBypassRules: '<local>' } : { mode: 'system' })
@@ -72,7 +72,13 @@ else {
   app.on('activate', revealWindow)
   app.whenReady().then(async () => {
     const http: typeof fetch = (input, init) => net.fetch(input instanceof URL ? input.href : input as string, init)
-    mineru.useFetch(http); deepseek.useFetch(http)
+    // Separate in-memory sessions keep service connections independent of the app/system proxy.
+    const mineruSession = session.fromPartition('margin-mineru-direct')
+    const translationSession = session.fromPartition('margin-translation-direct')
+    await Promise.all([mineruSession.setProxy({ mode: 'direct' }), translationSession.setProxy({ mode: 'direct' })])
+    mineru.useFetch((input, init) => mineruSession.fetch(input instanceof URL ? input.href : input as string, init))
+    const translationHttp: typeof fetch = (input, init) => translationSession.fetch(input instanceof URL ? input.href : input as string, init)
+    deepseek.useFetch(http)
     const store = new SettingsStore(app.getPath('userData'))
     const shutdown = new AbortController()
     await applyProxy(store.get())
@@ -82,7 +88,7 @@ else {
     const translator = new Translator({
       blocks: (id) => articles.blocks(id), folder: (id) => articles.folder(id), exists: (id) => articles.exists(id),
       setTranslation: (id, state) => articles.setTranslation(id, state), state: (id) => articles.list().find((a) => a.id === id)?.translation,
-    }, () => store.get().translation, () => store.secret('translate'), http)
+    }, () => store.get().translation, () => store.secret('translate'), translationHttp)
     articles.onReady = (id) => { if (store.get().translation.auto && store.secret('translate')) translator.start(id) }
     const limit = () => store.get().model.fullTextLimit
     const resolveRef = (ref: Reference) => articles.resolve(ref, limit())
@@ -315,21 +321,16 @@ else {
       const data = await response.json() as { data?: { id: string }[] }
       return `连接正常（${Date.now() - started} ms）。可用模型：${(data.data ?? []).map((m) => m.id).join('、') || '未列出'}`
     })
-    handle('settings:testProxy', async () => {
-      const started = Date.now()
-      const response = await net.fetch('https://mineru.net/', { method: 'HEAD', signal: AbortSignal.timeout(15_000) })
-      const target = store.get().network.proxy || '系统代理设置'
-      return `经由 ${target} 访问 mineru.net：HTTP ${response.status}，${Date.now() - started} ms`
-    })
+    handle('settings:testMineru', () => mineru.testConnection())
     handle('settings:testTranslation', async () => {
       const key = store.secret('translate')
       if (!key) throw new Error('还没有填写翻译 API Key。')
       const config = store.get().translation
       const started = Date.now()
-      const response = await net.fetch(`${config.baseUrl}/chat/completions`, {
-        method: 'POST', signal: AbortSignal.timeout(60_000), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      const response = await translationHttp(`${config.baseUrl}/chat/completions`, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: config.model, stream: false, messages: [{ role: 'user', content: `将以下文本翻译为${config.target}，注意只需要输出翻译后的结果，不要额外解释：\n\nLooped Transformers reuse the same layers.` }] }),
-      })
+      }).catch((cause) => { throw new Error('无法直连翻译服务。请检查网络和翻译 Base URL。', { cause }) })
       if (!response.ok) throw new Error(`翻译服务返回 HTTP ${response.status}。`)
       const data = await response.json() as { choices?: { message?: { content?: string } }[] }
       return `连接正常（${Date.now() - started} ms）：${data.choices?.[0]?.message?.content?.trim().slice(0, 80) ?? '（无内容）'}`

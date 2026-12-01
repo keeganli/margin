@@ -33,7 +33,7 @@ const api: MarginAPI = {
   testModel: call('settings:testModel'),
   piAgentPath: call('settings:piAgentPath'),
   choosePiExecutable: call('settings:choosePiExecutable'),
-  testProxy: call('settings:testProxy'),
+  testMineru: call('settings:testMineru'),
   dataPath: call('data:path'),
   revealData: call('data:reveal'),
   clearCache: call('data:clearCache'),

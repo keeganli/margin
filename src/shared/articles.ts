@@ -61,7 +61,7 @@ export interface MarginAPI {
   testModel(): Promise<string>
   piAgentPath(): Promise<string>
   choosePiExecutable(reset?: boolean): Promise<string | null>
-  testProxy(): Promise<string>
+  testMineru(): Promise<string>
   testTranslation(): Promise<string>
   dataPath(): Promise<string>
   revealData(): Promise<void>

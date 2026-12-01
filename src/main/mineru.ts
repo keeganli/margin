@@ -1,18 +1,19 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
-import { strFromU8, unzipSync } from 'fflate'
+import { unzipSync } from 'fflate'
 import type { ContentItem } from '../shared/articles'
 
 export type Job = { kind: 'batch' | 'single'; id: string }
 export type ParseOptions = { modelVersion: 'vlm' | 'pipeline'; language: string; ocr: boolean; formula: boolean; table: boolean }
 type Fetch = typeof fetch
 let http: Fetch = (...args) => fetch(...args)
-/** Main process swaps in Electron's `net.fetch` so requests follow the configured proxy. */
+/** Main process injects Electron's dedicated direct session for every MinerU request. */
 export function useFetch(implementation: Fetch): void { http = implementation }
 type Result = { state: string; full_zip_url?: string; err_msg?: string; extract_progress?: { extracted_pages: number; total_pages: number } }
 const apiBase = 'https://mineru.net/api/v4'
 const maxZIP = 128 * 1024 * 1024
 const maxExpanded = 192 * 1024 * 1024
+const utf8 = new TextDecoder('utf-8', { fatal: true })
 export const assetPattern = /^[a-f0-9]{64}\.(?:png|jpe?g|gif|webp)$/
 
 export function publicUrl(input: string): URL {
@@ -25,12 +26,28 @@ export function publicUrl(input: string): URL {
   return url
 }
 
+async function request(url: string, init: RequestInit, stage: string): Promise<Response> {
+  try { return await http(url, init) }
+  catch (cause) {
+    // Avoid showing raw signed URLs in errors from object storage or the CDN.
+    const problem = init.signal?.aborted ? '超时' : '失败'
+    throw new Error(`MinerU 直连${problem}（${stage}）。请检查网络后重试。`, { cause })
+  }
+}
+
+export async function testConnection(): Promise<string> {
+  const start = Date.now()
+  const response = await request('https://mineru.net/', { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(15_000) }, '连接测试')
+  if (!response.ok) throw new Error(`已连到 MinerU，但服务返回 HTTP ${response.status}。`)
+  return `MinerU 直连正常（HTTP ${response.status}，${Date.now() - start} ms）`
+}
+
 async function call<T>(path: string, token: string, payload?: object): Promise<T> {
-  const response = await http(`${apiBase}${path}`, {
+  const response = await request(`${apiBase}${path}`, {
     method: payload ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(30_000),
     headers: { Authorization: `Bearer ${token}`, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
     body: payload ? JSON.stringify(payload) : undefined,
-  })
+  }, payload ? '提交解析任务' : '查询解析状态')
   if (!response.ok) throw new Error(`MinerU 请求失败（HTTP ${response.status}）。请检查 Key 或稍后重试。`)
   const result = await response.json() as { code: number; msg?: string; data: T }
   if (result.code !== 0 || !result.data) throw new Error(`MinerU：${result.msg?.slice(0, 300) || `错误 ${result.code}`}`)
@@ -51,7 +68,7 @@ export async function uploadPdf(token: string, bytes: Uint8Array, options: Parse
     { files: [{ name: 'article.pdf', is_ocr: options.ocr }], model_version: options.modelVersion, ...tuning(options) })
   if (!data.batch_id || !data.file_urls?.[0]) throw new Error('MinerU 未返回上传地址。')
   onUpload()
-  const response = await http(publicUrl(data.file_urls[0]).href, { method: 'PUT', body: bytes as BodyInit, redirect: 'error', signal: AbortSignal.timeout(120_000) })
+  const response = await request(publicUrl(data.file_urls[0]).href, { method: 'PUT', body: bytes as BodyInit, redirect: 'error', signal: AbortSignal.timeout(120_000) }, '上传 PDF')
   if (!response.ok) throw new Error(`PDF 上传失败（HTTP ${response.status}）。`)
   return { kind: 'batch', id: data.batch_id }
 }
@@ -70,14 +87,16 @@ export function unpack(bytes: Uint8Array) {
   } })
   const md = Object.keys(files).find((name) => /(?:^|\/)full\.md$/i.test(name))
   if (!md || files[md].length > 8 * 1024 * 1024) throw new Error('MinerU 结果缺少受支持的 full.md。')
-  const markdown = strFromU8(files[md]).trim()
+  let markdown: string
+  try { markdown = utf8.decode(files[md]).trim() }
+  catch (cause) { throw new Error('MinerU 返回的 Markdown 不是有效的 UTF-8。请重新解析，不会自动替换损坏字符。', { cause }) }
   if (!markdown) throw new Error('MinerU 没有提取到可阅读的正文。')
   // content_list.json (V1, a flat array) gives captions and page numbers; v2 is grouped by page and not used.
   const listName = Object.keys(files).find((name) => /content_list\.json$/i.test(name) && !/_v2\.json$/i.test(name) && posix.dirname(name) === posix.dirname(md))
   let contentList: ContentItem[] | undefined
   if (listName && files[listName].length <= 32 * 1024 * 1024) {
     try {
-      const parsed: unknown = JSON.parse(strFromU8(files[listName]))
+      const parsed: unknown = JSON.parse(utf8.decode(files[listName]))
       if (Array.isArray(parsed) && parsed.every((item) => item && typeof item === 'object' && typeof (item as ContentItem).type === 'string')) contentList = parsed as ContentItem[]
     } catch { /* fall back to markdown layout */ }
   }
@@ -94,7 +113,7 @@ export function unpack(bytes: Uint8Array) {
 }
 
 export async function download(url: string) {
-  const response = await http(publicUrl(url).href, { redirect: 'error', signal: AbortSignal.timeout(120_000) })
+  const response = await request(publicUrl(url).href, { redirect: 'error', signal: AbortSignal.timeout(120_000) }, '下载解析结果')
   if (!response.ok || !response.body) throw new Error(`MinerU 结果下载失败（HTTP ${response.status}）。`)
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
