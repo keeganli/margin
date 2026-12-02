@@ -341,15 +341,18 @@ export function App() {
   }), [run, startStop, articleScope, workspace, openWorkspaceTab])
   const saveAnswer = useCallback((message: ChatMessage, chat: Chat) => run(async () => {
     const position = chat.messages.findIndex((m) => m.id === message.id)
-    const asked = [...chat.messages.slice(0, position)].reverse().find((m) => m.role === 'user')?.sources ?? []
+    const history = chat.messages.slice(0, position)
+    const asked = [...history].reverse().find((m) => m.role === 'user')?.sources ?? []
+    const priorSources = new Map(history.flatMap((row) => row.sources ?? []).map((row) => [row.id, row]))
     const output = answerMarkdown(message.content, new Set(asked.map((row) => row.id)))
-    const candidates = asked.filter((row) => row.ref.kind !== 'article')
-    const ids = [...output.matchAll(/\[(S\d+)\]/g)].map((match) => match[1])
-    const source = ids.map((id) => candidates.find((row) => row.id === id)).find(Boolean) ?? (candidates.length === 1 ? candidates[0] : undefined)
-    if (!source) throw new Error('这轮回答没有可确认的段落出处。请先引用一个具体段落或摘录。')
+    const ids = new Set([...output.matchAll(/\[(S\d+)\]/g)].map((match) => match[1]))
+    const candidates = ids.size ? [...ids].map((id) => priorSources.get(id)) : asked
+    if (candidates.length > 1) throw new Error('回答涉及多个出处，不能存为单一段落的笔记。可以复制回答，或针对单一出处再提问。')
+    const [source] = candidates
+    if (!source || source.ref.kind === 'article') throw new Error('这轮回答没有可确认的段落出处。请先引用一个具体段落或摘录。')
     const note = await api.saveAgentAnswer(source, output.slice(0, 20000))
     indexCache.current.delete(source.ref.articleId)
-    updateLoaded(source.ref.articleId, (c) => ({ ...c, notes: [...c.notes, note] }))
+    updateLoaded(source.ref.articleId, (c) => c.notes.some((row) => row.id === note.id) ? c : { ...c, notes: [...c.notes, note] })
     notify('已存为笔记')
   }), [run, notify, updateLoaded])
 

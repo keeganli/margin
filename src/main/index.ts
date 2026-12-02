@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, session, shell } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
@@ -243,7 +243,7 @@ else {
     handle('article:sourceBlock', (source: Parameters<Articles['sourceBlock']>[0]) => articles.sourceBlock(source))
     handle('article:originalSource', (id: string) => articles.originalSource(id))
     handle('article:originalPdfRange', (id: string, begin: number, end: number) => articles.originalPdfRange(id, begin, end))
-    handle('article:openOriginalUrl', (id: string) => shell.openExternal(articles.originalUrl(id)))
+    handle('article:copyOriginalUrl', (id: string) => clipboard.writeText(articles.originalUrl(id)))
     handle('article:saveAgentAnswer', (source: Parameters<Articles['saveAgentAnswer']>[0], answer: string) => articles.saveAgentAnswer(source, answer))
     handle('article:note', (id: string, block: string, body: string, noteId?: string) => articles.saveNote(id, block, body, noteId))
     handle('article:deleteNote', (id: string, noteId: string) => articles.deleteNote(id, noteId))

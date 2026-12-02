@@ -14,13 +14,13 @@ const escapeAttr = (text: string) => text.replace(/[&"<>]/g, (c) => `&#${c.charC
 /** Keeps source text from closing its own <source> wrapper. */
 const fence = (text: string) => text.replace(/<\/?source\b/gi, (tag) => tag.replace('<', '&lt;'))
 
-/** Gives each distinct reference in the chat a stable `S<n>` id, reusing ids already assigned. */
+/** Reuses a citation ID only while its evidence still identifies the same source. */
 export function assignSources(messages: ChatMessage[], refs: Reference[], label: (ref: Reference) => Resolved): Source[] {
   const known = messages.flatMap((m) => m.sources ?? [])
   let next = known.reduce((max, s) => Math.max(max, Number(s.id.slice(1)) || 0), 0)
   return refs.map((ref) => {
-    const existing = known.find((s) => sameRef(s.ref, ref))
     const resolved = label(ref)
+    const existing = known.find((s) => sameRef(s.ref, ref) && (s.location ? s.location === resolved.location : !resolved.reparsed))
     return { id: existing?.id ?? `S${++next}`, ref, label: resolved.label, ...(resolved.truncated ? { truncated: true } : {}), ...(resolved.location ? { location: resolved.location } : {}) }
   })
 }
@@ -48,7 +48,8 @@ export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) 
     if (message.role === 'assistant') { if (message.content && !message.error) out.push({ role: 'assistant', content: message.content.slice(0, 6000) }); continue }
     const blocks = (message.sources ?? []).filter((s) => !sent.has(s.id)).flatMap((s) => {
       const current = resolve(s.ref)
-      const resolved = s.location && s.location !== current.location ? { label: s.label, text: '[原来源已失效，无法确认段落位置]' } : current
+      const stale = s.location ? s.location !== current.location : current.reparsed
+      const resolved = stale ? { label: s.label, text: '[原来源已失效，无法确认段落位置]' } : current
       if (message !== latest && latestIds.has(s.id) && resolved.text.length > 12000) return []
       sent.add(s.id)
       const text = message === recent.at(-1) || resolved.text.length <= 12000 ? resolved.text : `${resolved.text.slice(0, 12000)}\n[旧引用节选，非全文]`

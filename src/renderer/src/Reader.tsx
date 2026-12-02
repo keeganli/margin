@@ -51,6 +51,7 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
   useLayoutEffect(() => { reading.reflow() }, [blocks, view, translations, notesCollapsed])
   const [pdf, setPdf] = useState<{ page: number; length: number } | null>(null)
   const [sourceBusy, setSourceBusy] = useState(false)
+  const [sourceCopied, setSourceCopied] = useState(false)
   const ids = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
   const pageAt = (block?: Block) => article.format === 'html' ? undefined : pdfPage(block)
   const currentPage = pageAt(activeBlock ? ids.get(activeBlock) : blocks[0])
@@ -58,7 +59,7 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
     setSourceBusy(true)
     try {
       const source = await api.originalSource(articleId)
-      if (source.kind === 'url') await api.openOriginalUrl(articleId)
+      if (source.kind === 'url') { await api.copyOriginalUrl(articleId); setSourceCopied(true) }
       else if (source.kind === 'missing') onError('找不到原始 PDF 的本地副本。')
       else if (page === undefined) onError('这一段没有可靠的 PDF 页码，未猜测页数。')
       else setPdf({ page, length: source.length })
@@ -235,7 +236,8 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
       <div className="reader-source">
         {article.source === 'url' ? <>
           {currentPage !== undefined && <span>原 PDF 第 {currentPage} 页（文件页序）</span>}
-          <button disabled={sourceBusy} onClick={() => void openOriginal()}><Link size={13} />打开来源链接</button>
+          <button disabled={sourceBusy} onClick={() => void openOriginal()}><Link size={13} />复制来源链接</button>
+          {sourceCopied && <span role="status">已复制</span>}
         </> : <>
           <button disabled={sourceBusy} onClick={() => void openOriginal(currentPage)}><FileText size={13} />{currentPage === undefined ? '原 PDF · 无可靠页码' : `原 PDF 第 ${currentPage} 页`}</button>
           {currentPage !== undefined && <span>文件页序</span>}
@@ -315,7 +317,7 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
           </> : <p className="empty">选中文字后右键可加粗、划线、高亮</p>}
           {menu.block && (article.url || pageAt(ids.get(menu.block)) !== undefined) && <>
             <hr /><button role="menuitem" disabled={sourceBusy} onClick={() => { setMenu(null); void openOriginal(pageAt(ids.get(menu.block!))) }}>
-              <FileText size={14} />{article.url ? '打开来源链接' : `原 PDF 第 ${pageAt(ids.get(menu.block))} 页`}
+              <FileText size={14} />{article.url ? '复制来源链接' : `原 PDF 第 ${pageAt(ids.get(menu.block))} 页`}
             </button>
           </>}
         </div>

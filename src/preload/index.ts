@@ -18,7 +18,7 @@ const api: MarginAPI = {
   sourceBlock: call('article:sourceBlock'),
   originalSource: call('article:originalSource'),
   originalPdfRange: call('article:originalPdfRange'),
-  openOriginalUrl: call('article:openOriginalUrl'),
+  copyOriginalUrl: call('article:copyOriginalUrl'),
   saveAgentAnswer: call('article:saveAgentAnswer'),
   version: call('app:version'),
   saveNote: call('article:note'),
