@@ -35,8 +35,18 @@ export function conversationWindow(history: ChatMessage[]): { recent: ChatMessag
   const cut = turns.length > 8 ? turns.at(-8)! : 0
   const older = history.slice(0, cut).filter((row) => row.role === 'user')
   // Store the real transcript, never promote old model answers into facts or global memory.
-  const reminders = older.length ? [older[0], ...older.slice(1).slice(-6)].map((row) => row.content.slice(0, 240)) : []
-  return { recent: history.slice(cut), memory: reminders.length ? JSON.stringify({ earlierQuestions: reminders }) : '' }
+  const reminders = older.length ? [older[0], ...older.slice(1).slice(-4)].map((row) => ({ messageId: row.id, text: row.content.slice(0, 140) })) : []
+  const question = history.at(-1)?.content.slice(0, 1200) ?? ''
+  const terms = [...new Set(question.toLowerCase().match(/[a-z][a-z0-9_-]{2,}|[\p{Script=Han}]{2,4}/gu) ?? [])]
+  const recall = /刚才|先前|之前|上次|前面|那个例子|earlier|previous example|we discussed/i.test(question)
+  const example = /例子|假设|举例|suppose|example/i.test(question)
+  const recovered = older.map((row, index) => {
+    const text = row.content.slice(0, 1500).toLowerCase()
+    const matches = terms.filter((term) => text.includes(term)).length
+    return { row, score: matches + (example && /假设|例如|例子|suppose|example/i.test(text) ? 3 : 0), index }
+  }).filter(({ score }) => score >= (recall ? 1 : 3)).sort((a, b) => b.score - a.score || b.index - a.index).slice(0, 2)
+    .sort((a, b) => a.index - b.index).map(({ row }) => ({ messageId: row.id, text: row.content.slice(0, 520) }))
+  return { recent: history.slice(cut), memory: reminders.length ? JSON.stringify({ earlierQuestions: reminders, recoveredUserMessages: recovered }) : '' }
 }
 
 export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) => Resolved, instruction = '', paperTitle?: string, allowSource: (source: Source) => boolean = () => true): ModelMessage[] {
@@ -44,11 +54,13 @@ export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) 
   const sent = new Set<string>()
   const latest = history.at(-1)
   const latestIds = new Set(latest?.sources?.map((source) => source.id) ?? [])
-  const protocol = '引用应用提供的有效原文编号，格式为 [S1]。先前回答只是对话，不是论文证据。当前回答阶段不能直接调用阅读工具，不输出工具命令。'
-  const out: ModelMessage[] = [{ role: 'system', content: [systemPrompt, protocol, instruction].filter(Boolean).join('\n\n') }]
+  const manual = latest?.options?.manualEvidence || (!latest?.options?.paperId && latest?.refs?.some((ref) => ref.kind === 'quote'))
+  const limit = manual ? '本轮只允许用用户此轮手动附上的来源核对论文。可以承接旧例子和用户的修正，但不能把历史引用或旧回答当本轮论文证据。' : ''
+  const protocol = '引用应用提供的有效原文编号，格式为 [S1]。先前回答只是对话，不是论文证据。当前回答阶段不能直接调用阅读工具，不输出工具命令。区分解析文字与原 PDF 图像。'
+  const out: ModelMessage[] = [{ role: 'system', content: [systemPrompt, protocol, limit, instruction].filter(Boolean).join('\n\n') }]
   for (const message of recent) {
     if (message.role === 'assistant') { if (message.content && !message.error) out.push({ role: 'assistant', content: message.content.slice(0, 6000) }); continue }
-    const sources = (message.sources ?? []).filter((source) => allowSource(source) && (message === latest || !latest?.options?.manualEvidence))
+    const sources = (message.sources ?? []).filter((source) => allowSource(source) && (message === latest || (!manual && !message.reading?.sources.some((row) => row.id === source.id))))
     const blocks = sources.filter((s) => !sent.has(s.id)).flatMap((s) => {
       const current = resolve(s.ref)
       const stale = s.location ? s.location !== current.location : current.reparsed

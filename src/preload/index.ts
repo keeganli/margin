@@ -6,6 +6,9 @@ const call = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(cha
 const api: MarginAPI = {
   projects: call('project:list'),
   saveProject: call('project:save'),
+  partner: call('partner:get'),
+  savePartner: call('partner:save'),
+  rememberProject: call('partner:remember'),
   deleteProject: call('project:delete'),
   list: call('article:list'),
   importPdf: call('article:pdf'),

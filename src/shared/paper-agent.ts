@@ -4,7 +4,7 @@ import { chatModelIds, tokenHubModelPattern, type ChatModelId } from './settings
 export const thinkingOptions = { default: '默认', off: '关闭', low: '低', high: '高', max: '最高' } as const
 export type AgentThinking = keyof typeof thinkingOptions
 export type TurnOptions = { thinking?: AgentThinking; paperId?: string; manualEvidence?: true; modelId?: ChatModelId; tokenHubModel?: string }
-export type ContextPreview = { chars: number; historyTurns: number; added: Source[]; local: boolean }
+export type ContextPreview = { chars: number; historyTurns: number; added: Source[]; local: boolean; reading?: 'full' | 'sections'; tokens?: number; budget?: number }
 
 export function cleanTurnOptions(value?: TurnOptions): TurnOptions {
   return {

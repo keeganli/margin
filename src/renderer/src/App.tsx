@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Download, FileText, Languages, Pause, Play, Library, Link, ListTree, Maximize2, MessageSquareText, MessagesSquare, NotebookPen, PanelRight, Pencil, Plus, RefreshCw, Search, Settings as SettingsIcon, Trash2, Upload, X } from 'lucide-react'
 import 'katex/dist/katex.min.css'
 import type { Article, ArticleContent, ArticleNote, Secrets, Translations } from '../../shared/articles'
-import { buildBlocks } from '../../shared/blocks'
+import { buildBlocks, pdfPage } from '../../shared/blocks'
 import { translationPercent } from '../../shared/translate'
 import type { ReadingPosition } from '../../shared/reading-position'
 import { rememberStop, returnStop, type ReadingStop } from '../../shared/reading-history'
 import type { Chat, ChatEvent, ChatMessage, ChatSummary, Reference, Source } from '../../shared/chat'
-import type { Project, ProjectInput } from '../../shared/projects'
+import type { PartnerPreferences, Project, ProjectInput } from '../../shared/projects'
 import { answerMarkdown, workflows, type Workflow } from '../../shared/workflows'
 import type { TurnOptions } from '../../shared/paper-agent'
 import { closeTab, emptyBucket, focusTab, libraryWorkspace, moveTab, normalizeLayout, openTab, pruneLayout, tabKey, type WorkspaceLayout, type WorkspaceTab } from '../../shared/workspaces'
@@ -30,6 +30,7 @@ const emptyDraft: Draft = { text: '', refs: [] }
 const views: [TranslationView, string][] = [['original', '原文'], ['bilingual', '双语'], ['parallel', '对照'], ['translation', '译文']]
 const clip = (text: string, n: number) => text.length > n ? `${text.slice(0, n)}…` : text
 const layoutKey = 'margin.workspace.v1'
+const PdfPreview = lazy(() => import('./PdfPreview'))
 const scrollKey = 'margin.reader-scroll.v1'
 function localValue(key: string): unknown { try { return JSON.parse(localStorage.getItem(key) ?? 'null') } catch { return null } }
 function saveLocal(key: string, value: unknown) { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* reading remains available without local storage */ } }
@@ -61,6 +62,7 @@ export function App() {
   }, [secrets.tokenhub, tokenHubRefresh])
   const [articles, setArticles] = useState<Article[]>([])
   const [projects, setProjects] = useState<Project[]>([])
+  const [partner, setPartner] = useState<PartnerPreferences>({ explanation: '', wholePaperConsent: false })
   const [layout, setLayout] = useState<WorkspaceLayout>(() => normalizeLayout(localValue(layoutKey)))
   const [catalogReady, setCatalogReady] = useState(false)
   const workspace = layout.active
@@ -86,6 +88,7 @@ export function App() {
   const [sidebar, setSidebar] = useState(true)
   const [query, setQuery] = useState('')
   const [error, setError] = useState('')
+  const [evidencePdf, setEvidencePdf] = useState<{ id: string; page: number; length: number } | null>(null)
   const [toast, setToast] = useState('')
   const [urlForm, setUrlForm] = useState<{ url: string; format: 'pdf' | 'html' } | null>(null)
   const [palette, setPalette] = useState(false)
@@ -115,6 +118,7 @@ export function App() {
 
   useEffect(() => {
     void api.settings().then(setSettings).catch(fail)
+    void api.partner().then(setPartner).catch(fail)
     void api.secrets().then(setSecrets).catch(fail)
     void Promise.all([api.projects(), api.list(), api.chats()]).then(([p, a, c]) => {
       setProjects(p); setArticles(a); setChatList(c); setLayout((before) => pruneLayout(before, catalog(p, a, c))); setCatalogReady(true)
@@ -295,12 +299,13 @@ export function App() {
   const setDraft = useCallback((chatId: string, draft: Draft) => setDrafts((all) => ({ ...all, [chatId]: draft })), [])
   const addRef = useCallback((chatId: string, ref: Reference) => setDrafts((all) => {
     const draft = all[chatId] ?? emptyDraft
-    return draft.refs.some((r) => JSON.stringify(r) === JSON.stringify(ref)) ? all : { ...all, [chatId]: { ...draft, refs: [...draft.refs, ref] } }
+    if (draft.refs.some((r) => JSON.stringify(r) === JSON.stringify(ref))) return all
+    return { ...all, [chatId]: { ...draft, refs: [...draft.refs, ref], ...(ref.kind === 'quote' ? { paperId: undefined, paperEnabled: false } : {}) } }
   }), [])
   const onQuote = useCallback((ref: Reference, ask: boolean) => run(async () => {
     if (!ask) { addRef(await ensureDock(), ref); return }
     const chat = await newChat({ articleId: ref.articleId })
-    setDraft(chat.id, { text: workflows.explain.prompt, refs: [ref], workflow: 'explain' })
+    setDraft(chat.id, { text: workflows.explain.prompt, refs: [ref], workflow: 'explain', paperEnabled: false })
     setDock({ open: true, chatId: chat.id })
   }), [run, ensureDock, addRef, newChat, setDraft])
   const onContinue = useCallback((note: ArticleNote) => run(async () => {
@@ -312,7 +317,7 @@ export function App() {
 
   const acceptReply = (chat: Chat) => setChats((all) => ({ ...all, [chat.id]: { ...chat, messages: chat.messages.map((message) => {
     const arrived = all[chat.id]?.messages.find((row) => row.id === message.id)
-    if (message.role === 'user' && arrived?.role === 'user' && (arrived.sources?.length ?? 0) > (message.sources?.length ?? 0)) return arrived
+    if (message.role === 'user' && arrived?.role === 'user' && ((arrived.sources?.length ?? 0) > (message.sources?.length ?? 0) || (arrived.reading?.requestedSourceIds.length ?? 0) > (message.reading?.requestedSourceIds.length ?? 0))) return arrived
     return message.pending && arrived && !arrived.pending ? arrived : message
   }) } }))
   const send = (chatId: string, text: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => run(async () => {
@@ -353,6 +358,15 @@ export function App() {
     if (block || from?.articleId !== id) setScrollTarget({ id, block, from })
     openWorkspaceTab({ kind: 'article', id }, scope)
   }), [run, startStop, articleScope, workspace, openWorkspaceTab])
+  const openEvidencePdf = (source: Source) => run(async () => {
+    const id = source.ref.articleId
+    const block = await api.sourceBlock(source)
+    indexCache.current.delete(id)
+    const [indexed, original] = await Promise.all([loadIndex(id), api.originalSource(id)])
+    const page = pdfPage(indexed?.blocks.find((row) => row.id === block))
+    if (original.kind !== 'local' || page === undefined) throw new Error('此来源没有可核对的本地 PDF 页。')
+    setEvidencePdf({ id, page, length: original.length })
+  })
   const saveAnswer = useCallback((message: ChatMessage, chat: Chat) => run(async () => {
     const position = chat.messages.findIndex((m) => m.id === message.id)
     const history = chat.messages.slice(0, position)
@@ -507,17 +521,21 @@ export function App() {
       onBlur={commitRename} onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRename(null) }} />
   ) : null
   const chatView = (chat: Chat, docked: boolean) => (
-    <ChatView key={chat.id} chat={chat} articles={articles} scopedArticleIds={chat.projectId ? projects.find((row) => row.id === chat.projectId)?.articleIds ?? [] : undefined} projectName={projects.find((row) => row.id === chat.projectId)?.name} contextArticle={docked ? articleId : chat.articleId ?? articleId}
+    <ChatView key={chat.id} chat={chat} articles={articles} scopedArticleIds={chat.projectId ? projects.find((row) => row.id === chat.projectId)?.articleIds ?? [] : undefined} project={projects.find((row) => row.id === chat.projectId)} partner={partner}
+      onSavePartner={(next) => api.savePartner(next).then(setPartner)}
+      onRemember={(text) => api.rememberProject(chat.id, text).then((updated) => setProjects((rows) => rows.map((row) => row.id === updated.id ? updated : row)))}
+      contextArticle={docked ? articleId : chat.articleId ?? articleId}
       model={settings!.model} tokenHubModels={tokenHubCatalog.models} configuredModels={chatModelIds.filter((id) => id === 'pi' ? settings!.model.piEnabled : id === 'tokenhub' ? secrets.tokenhub : secrets.deepseek)}
       onModelSettings={() => { setSettingsSection('model'); setSettingsOpen(true) }} draft={drafts[chat.id] ?? emptyDraft} docked={docked}
       onDraft={(draft) => setDraft(chat.id, draft)} loadIndex={loadIndex} describe={describe}
       onSend={(text, refs, workflow, options) => send(chat.id, text, refs, workflow, options)} onStop={() => run(() => api.stop(chat.id))} onRegenerate={() => regenerate(chat.id)}
-      onOpenSource={(source) => openSource(source, docked ? undefined : chat.id)} onSaveNote={(message) => saveAnswer(message, chat)} />
+      onOpenSource={(source) => openSource(source, docked ? undefined : chat.id)} onOpenPdf={openEvidencePdf} onSaveNote={(message) => saveAnswer(message, chat)} />
   )
 
   if (!settings || !catalogReady) return <div className="boot" />
   return (
     <div className={`app${sidebar ? '' : ' no-side'}${showDock ? ' with-dock' : ''}`}>
+      {evidencePdf && <Suspense fallback={null}><PdfPreview articleId={evidencePdf.id} initialPage={evidencePdf.page} length={evidencePdf.length} onClose={() => setEvidencePdf(null)} /></Suspense>}
       {sidebar && (
         <aside className="side">
           <div className="drag" />
