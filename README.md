@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-51468b?style=flat" alt="MIT 许可证" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/keeganli/margin/releases">下载 Margin</a></h3>
+<h3 align="center"><a href="https://github.com/keeganli/margin/releases/tag/v0.2.6">下载 Margin v0.2.6 · 试装版</a></h3>
 
 <p align="center">
   <a href="docs/assets/readme-reader.webp"><img src="docs/assets/readme-reader.webp" alt="Margin 的论文目录和中英双语阅读界面" width="960" /></a>
@@ -32,7 +32,7 @@
   <tr>
     <td width="45%" valign="middle">
       <h3>让 Agent 回到原文</h3>
-      选中一段提问，或直接说「讲解文章」。可以追问方法、公式和实验结果；回答中的引用可以点回论文，不用来回找证据。支持 DeepSeek 和本机 Pi。
+      选中一段提问，或直接说「讲解文章」。可以追问方法、公式和实验结果；回答中的引用可以点回论文，不用来回找证据。可接入腾讯云 TokenHub、DeepSeek 或本机 Pi，在聊天里直接切换已配置模型。
     </td>
     <td width="55%" valign="middle"><a href="docs/assets/readme-agent.webp"><img src="docs/assets/readme-agent.webp" alt="Margin 的论文研究导师对话和引用输入框" width="100%" /></a></td>
   </tr>
@@ -45,7 +45,7 @@
 
 ## 开始使用
 
-从 [Releases](https://github.com/keeganli/margin/releases) 下载 Apple Silicon Mac 的 `.dmg`，或 Windows x64 的 `-Setup.exe`。打开应用后，可直接查看 **设置 → 用户手册**。
+从 [v0.2.6 发布页](https://github.com/keeganli/margin/releases/tag/v0.2.6) 下载 Apple Silicon Mac 的 `.dmg`、Windows x64 的 `-Setup.exe` 和 SHA-256 校验文件。其他版本见 [Releases](https://github.com/keeganli/margin/releases)。打开应用后，可直接查看 **设置 → 用户手册**。
 
 ### 首次配置
 
@@ -54,11 +54,23 @@
 
    Margin 默认翻译模型是 `hy-mt3-pro`。上面的腾讯云链接打开的是 `hy-mt2-lite` 页面；如果使用该模型，请把 **设置 → 翻译 → 模型** 改为控制台显示的 API 模型 ID。
 
-3. **Agent 问答（可选）· DeepSeek 或本机 Pi**：打开 **设置 → 模型**，在 **Agent 后端** 中二选一，配置后点 **测试连接**。
+3. **Agent 问答（可选）**：打开 **设置 → 模型**，选择要配置的服务商，填好后点 **测试连接**。聊天输入框右下角可直接切换已配置模型。
+   - **腾讯云 TokenHub**：保存单独的聊天 API Key（不会读取翻译 Key）。Margin 会尝试拉取模型目录；也可手填模型 ID，默认 `hy4-flash`。支持时以流式显示回答。
    - **DeepSeek（默认）**：在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key，粘贴到 Margin 并保存。保留默认 Base URL `https://api.deepseek.com`，选择 `deepseek-flash` 或 `deepseek-v4-pro`。
    - **本机 Pi**：先在本机安装 Pi，再按设置页提示在终端使用 Margin 的独立授权目录登录模型提供商。用 `pi --list-models` 查看可用模型，在 **Pi 模型** 填写 `provider/model`。Pi 在本机转发；使用云端模型时，随请求发送的文章引用和对话历史仍会发给对应服务商。
 
 见 [安装与校验说明](docs/distribution.md)。
+
+## 版本记录
+
+### [v0.2.6](https://github.com/keeganli/margin/releases/tag/v0.2.6) · 2026-12-02 · 试装版
+
+- **聊天**：底部居中的自动增高输入框、就地切换模型、聊天外观快捷工具，以及可搜索的居中论文选择窗口。
+- **模型**：新增腾讯云 TokenHub 聊天、模型目录自动发现和流式输出；保留 DeepSeek 和本机 Pi。
+- **论文证据**：论文总览和上下文确认可附上可定位的原文；检索无命中时明确区分已选论文与缺少证据。
+- **阅读与翻译**：原文跳转后可逐级返回，可核对原 PDF 页，Markdown 导出保留出处，翻译以百分比显示并自动重试临时失败。
+
+完整记录见 **设置 → 更新日志**。
 
 [问题与建议](https://github.com/keeganli/margin/issues) · [从源码构建](docs/distribution.md#构建) · [设计说明](docs/project-agent-design.md)
 
