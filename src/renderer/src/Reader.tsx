@@ -8,14 +8,16 @@ import { units } from '../../shared/translate'
 import { api, errorText } from './api'
 import { BlockView } from './Block'
 import { Lightbox, type Gallery } from './Lightbox'
+import { useReadingPosition } from './useReadingPosition'
+import type { ReadingAnchor, ReadingPosition } from '../../shared/reading-position'
 
 type Pending = { block: string; start: number; end: number; text: string; x: number; y: number; markable: boolean }
 type Menu = { x: number; y: number; selection: Pending | null; block: string | null }
 export type ReaderHandle = { find(): void; scrollTo(blockId: string): void }
 type Props = {
   articleId: string
-  initialScroll?: number
-  onScrollPosition?: (offset: number) => void
+  initialScroll?: ReadingPosition
+  onScrollPosition?: (anchor: ReadingAnchor) => void
   content: ArticleContent
   blocks: Block[]
   notesCollapsed: boolean
@@ -42,10 +44,8 @@ const highlights = typeof CSS !== 'undefined' && 'highlights' in CSS ? CSS.highl
 
 export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleId, initialScroll, onScrollPosition, content, blocks, notesCollapsed, translations, view, translating, onChange, onQuote, onContinue, onError }, ref) {
   const scroller = useRef<HTMLDivElement>(null)
-  const savedScroll = useRef(initialScroll)
-  useLayoutEffect(() => {
-    if (scroller.current && Number.isFinite(savedScroll.current) && savedScroll.current! > 0) scroller.current.scrollTop = savedScroll.current!
-  }, [])
+  const reading = useReadingPosition(scroller, initialScroll, onScrollPosition)
+  useLayoutEffect(() => { reading.reflow() }, [blocks, view, translations, notesCollapsed])
   const [pending, setPending] = useState<Pending | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [lastColor, setLastColor] = useState<{ highlight: MarkColor; text: MarkColor }>({ highlight: 'yellow', text: 'red' })
@@ -221,7 +221,7 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
           <button title="关闭 (Esc)" onClick={() => setFind(null)}><X size={14} /></button>
         </div>
       )}
-      <div className="reading" ref={scroller} onMouseUp={() => setTimeout(onSelect)} onKeyUp={onSelect} onClick={onClick} onContextMenu={onContextMenu} onScroll={(event) => { onScrollPosition?.(event.currentTarget.scrollTop); if (pending) setPending(null); if (menu) setMenu(null) }}>
+      <div className="reading" ref={scroller} onMouseUp={() => setTimeout(onSelect)} onKeyUp={onSelect} onClick={onClick} onContextMenu={onContextMenu} onScroll={() => { reading.scroll(); if (pending) setPending(null); if (menu) setMenu(null) }}>
         <article className={`view-${view}`}>{blocks.map((b) => (
           <BlockView key={b.id} block={b} articleId={articleId} assets={content.assets}
             marks={marksBy.get(b.id) ?? emptyMarks} notes={notesBy.get(b.id) ?? emptyNotes}
