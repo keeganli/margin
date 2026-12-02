@@ -1,5 +1,5 @@
 import { tokenHubBaseUrl, tokenHubModelPattern, type Settings } from '../shared/settings'
-import { expertPrompt } from '../shared/paper-agent'
+import { researchPartner } from '../shared/research-partner'
 
 export type ModelMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 type Fetch = typeof fetch
@@ -112,4 +112,4 @@ export async function listTokenHubModels(key: string, signal = AbortSignal.timeo
   return [...models].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
 }
 
-export const systemPrompt = expertPrompt
+export const systemPrompt = researchPartner.prompt

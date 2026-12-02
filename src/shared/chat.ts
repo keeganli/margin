@@ -1,5 +1,6 @@
 import type { Workflow } from './workflows'
 import type { TurnOptions } from './paper-agent'
+import type { researchPartner, ResearchRun } from './research-partner'
 
 /** What a chat message can cite. Resolved to text in the main process when the message is sent. */
 export type Reference =
@@ -21,6 +22,7 @@ export type ChatMessage = {
   workflow?: Workflow
   options?: TurnOptions
   modelLabel?: string
+  researchRun?: ResearchRun
   researchSteps?: string[]
   activity?: string
   reasoning?: string
@@ -28,7 +30,7 @@ export type ChatMessage = {
   /** True while the assistant reply is still streaming. */
   pending?: boolean
 }
-export type ChatSummary = { id: string; title: string; updated: number; articleId?: string; projectId?: string }
+export type ChatSummary = { id: string; botId: typeof researchPartner.id; title: string; updated: number; articleId?: string; projectId?: string }
 export type ChatInput = { articleId?: string; projectId?: string; refs?: Reference[]; seed?: Pick<ChatMessage, 'role' | 'content'>[] }
 export type Chat = ChatSummary & { messages: ChatMessage[] }
 
