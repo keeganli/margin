@@ -9,6 +9,7 @@ import { thinkingOptions, type AgentThinking, type ContextPreview, type TurnOpti
 import { api } from './api'
 import { agentIntent, verificationRequested } from '../../shared/agent-intent'
 import { renderMessage } from './render'
+import { researchPartner } from '../../shared/research-partner'
 
 export type Draft = { text: string; refs: Reference[]; workflow?: Workflow; thinking?: AgentThinking; modelId?: ChatModelId; tokenHubModel?: string; paperId?: string; paperEnabled?: boolean }
 export type ArticleIndex = { blocks: Block[]; notes: ArticleNote[] }
@@ -17,6 +18,7 @@ type Props = {
   chat: Chat
   articles: Article[]
   scopedArticleIds?: string[]
+  projectName?: string
   model: Settings['model']
   configuredModels: readonly ChatModelId[]
   tokenHubModels: readonly string[]
@@ -38,7 +40,7 @@ type Props = {
 const clip = (text: string, n: number) => text.length > n ? `${text.slice(0, n)}…` : text
 const icons = { article: FileText, block: Hash, note: StickyNote }
 
-export function ChatView({ chat, articles, scopedArticleIds, model, configuredModels, tokenHubModels, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onSaveNote }: Props) {
+export function ChatView({ chat, articles, scopedArticleIds, projectName, model, configuredModels, tokenHubModels, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onSaveNote }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLDivElement>(null)
@@ -57,14 +59,13 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const [previewFailed, setPreviewFailed] = useState<Draft | null>(null)
   const busy = chat.messages.some((m) => m.pending)
   const sourcesById = useMemo(() => new Map(chat.messages.flatMap((m) => m.sources ?? []).map((s) => [s.id, s])), [chat.messages])
-  const [includeLibrary, setIncludeLibrary] = useState(false)
-  const ready = articles.filter((a) => a.status === 'ready' && (includeLibrary || !scopedArticleIds || scopedArticleIds.includes(a.id)))
+  const ready = articles.filter((a) => a.status === 'ready' && (!scopedArticleIds || scopedArticleIds.includes(a.id)))
   const contextArticle = ready.some((article) => article.id === preferredArticle) ? preferredArticle : null
   const mode = draft.workflow ?? 'ask'
   const researchPapers = ready.filter((article) => !scopedArticleIds || scopedArticleIds.includes(article.id))
   const filteredPapers = researchPapers.filter((article) => article.title.toLowerCase().includes(paperQuery.trim().toLowerCase()))
   const priorTurn = chat.messages.findLast((row) => row.role === 'user')?.options
-  const priorBinding = chat.messages.findLast((row) => row.role === 'user' && agentIntent(row.content) !== 'greeting')?.options?.paperId
+  const priorScope = chat.messages.findLast((row) => row.role === 'user' && agentIntent(row.content) !== 'greeting')?.options
   const modelId = draft.modelId ?? priorTurn?.modelId ?? selectedChatModel(model)
   const modelOverride = draft.modelId ?? priorTurn?.modelId ?? (configuredModels.includes(modelId) ? modelId : undefined)
   const tokenHubModel = modelId === 'tokenhub' ? (draft.modelId ? draft.tokenHubModel : priorTurn?.tokenHubModel) ?? model.tokenHubModel : undefined
@@ -72,10 +73,11 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const tokenHubChoices = [...new Set([model.tokenHubModel, ...(tokenHubModel ? [tokenHubModel] : []), ...tokenHubModels])]
   const matchesModel = (label: string) => label.toLowerCase().includes(modelQuery.trim().toLowerCase())
   const defaultThinking = model.thinking ? model.effort : 'off'
-  const implicitPaper = priorBinding ?? contextArticle
-  const automatic = draft.paperEnabled !== false && researchPapers.some((article) => article.id === implicitPaper) && !draft.refs.some((ref) => ref.kind === 'quote') ? implicitPaper : null
+  const implicitPaper = priorScope?.paperId ?? contextArticle
+  const manualEvidence = draft.paperEnabled === false || (draft.paperEnabled === undefined && priorScope?.manualEvidence)
+  const automatic = !manualEvidence && researchPapers.some((article) => article.id === implicitPaper) && !draft.refs.some((ref) => ref.kind === 'quote') ? implicitPaper : null
   const paperId = researchPapers.some((article) => article.id === draft.paperId) ? draft.paperId : automatic ?? undefined
-  const turnOptions: TurnOptions = { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, modelId: modelOverride, tokenHubModel }
+  const turnOptions: TurnOptions = { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, manualEvidence: manualEvidence ? true : undefined, modelId: modelOverride, tokenHubModel }
   const context = busy ? preview?.value ?? null : preview?.draft === draft ? preview.value : null
   useEffect(() => {
     if (busy) return
@@ -240,13 +242,17 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
 
   return (
     <div className={`chat${docked ? ' docked' : ''}`}>
+      <details className="chat-partner">
+        <summary>{researchPartner.name}{projectName ? ` · ${projectName}` : ''}</summary>
+        <div><strong>我怎样帮你</strong><p>一起读论文、拆解方法、推敲例子和下一步验证。切换模型后，仍在同一场讨论里。</p></div>
+      </details>
       <div className="messages" ref={list} onClick={onListClick} onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
         followLatest.current = scrollHeight - scrollTop - clientHeight < 32
       }}>
         <div className="message-column">
         {!chat.messages.length && <div className="chat-empty">
-          <div className="expert-icon"><BookOpen size={22} /></div><h2>论文研究导师</h2>
+          <div className="expert-icon"><BookOpen size={22} /></div><h2>{researchPartner.name}</h2>
           <p>从方法、公式或证据问起。回答会区分原文、推断与尚未报告的细节。</p>
           <p className="hint">选一篇论文就能问「讲解文章」，也可以用 <kbd>@</kbd> 手动引用。明确说「核对原文」才会使用查证工具。</p>
           {paperId && <button type="button" className="overview-starter" onClick={() => { onDraft({ ...draft, text: '讲解文章', workflow: 'ask' }); input.current?.focus() }}>讲解文章</button>}
@@ -372,7 +378,6 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
           <footer>
             <p title="计入初始提示、引用和最近历史。不含尚未执行的工具结果，不是 token 或剩余容量。">{busy ? '回答生成中，完成后可以切换论文。' : intent === 'greeting' ? '快速问候，不发送论文或历史。' : context?.local ? '本地提示，不联网。' : context ? `上下文约 ${context.chars.toLocaleString('zh-CN')} 字符 · 最近 ${context.historyTurns} 轮` : previewFailed === draft ? '上下文暂无法估算。' : '计算上下文…'}</p>
             {paperId && intent !== 'greeting' && !busy && <p>{verificationRequested(draft.text) ? '本轮会调用只读工具核对这篇论文。' : context?.added.length ? `本轮附上 ${context.added.length} 段原文。` : '按问题附上相关原文，不会默认发送整篇。'}</p>}
-            {!!scopedArticleIds && <label><input type="checkbox" checked={includeLibrary} onChange={(event) => setIncludeLibrary(event.target.checked)} />允许用 @ 手动引用全库</label>}
           </footer>
         </div>
       </dialog>}

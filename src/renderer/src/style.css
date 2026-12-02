@@ -293,6 +293,10 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .chat-stage > .chat { --chat-gutter: clamp(52px, 7cqw, 66px) }
 .chat-stage > .quickbar { right: 8px }
 .chat-stage .quick-panel { width: min(252px, calc(100cqw - 62px)) }
+.chat-partner { flex: none; margin: 0 var(--chat-gutter); padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px }
+.chat-partner summary { cursor: pointer; overflow-wrap: anywhere; font-weight: 620; color: var(--text) }
+.chat-partner div { margin-top: 8px }
+.chat-partner p { margin: 4px 0 0; line-height: 1.55 }
 .messages { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; overflow-anchor: none; padding: 18px var(--chat-gutter) 8px }
 .chat.docked .messages { padding-top: 12px }
 .message-column { display: flow-root; margin-inline: auto; max-width: var(--page); overflow-wrap: anywhere }

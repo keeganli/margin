@@ -318,7 +318,7 @@ export function App() {
   const send = (chatId: string, text: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => run(async () => {
     const chat = await api.send(chatId, text, refs, workflow, options)
     acceptReply(chat)
-    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: options?.modelId, tokenHubModel: options?.tokenHubModel, paperId: options?.paperId, paperEnabled: Boolean(options?.paperId) })
+    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: options?.modelId, tokenHubModel: options?.tokenHubModel, paperId: options?.paperId, paperEnabled: options?.paperId ? true : options?.manualEvidence ? false : undefined })
     void refreshChats()
   })
   const regenerate = (chatId: string) => run(async () => { acceptReply(await api.regenerate(chatId)) })
@@ -507,7 +507,7 @@ export function App() {
       onBlur={commitRename} onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRename(null) }} />
   ) : null
   const chatView = (chat: Chat, docked: boolean) => (
-    <ChatView key={chat.id} chat={chat} articles={articles} scopedArticleIds={projects.find((row) => row.id === chat.projectId)?.articleIds} contextArticle={docked ? articleId : chat.articleId ?? articleId}
+    <ChatView key={chat.id} chat={chat} articles={articles} scopedArticleIds={chat.projectId ? projects.find((row) => row.id === chat.projectId)?.articleIds ?? [] : undefined} projectName={projects.find((row) => row.id === chat.projectId)?.name} contextArticle={docked ? articleId : chat.articleId ?? articleId}
       model={settings!.model} tokenHubModels={tokenHubCatalog.models} configuredModels={chatModelIds.filter((id) => id === 'pi' ? settings!.model.piEnabled : id === 'tokenhub' ? secrets.tokenhub : secrets.deepseek)}
       onModelSettings={() => { setSettingsSection('model'); setSettingsOpen(true) }} draft={drafts[chat.id] ?? emptyDraft} docked={docked}
       onDraft={(draft) => setDraft(chat.id, draft)} loadIndex={loadIndex} describe={describe}

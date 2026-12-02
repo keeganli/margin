@@ -7,6 +7,7 @@ import { systemPrompt, type ModelMessage } from './deepseek'
 import { minArticles, validWorkflow, workflowInstruction, type Workflow } from '../shared/workflows'
 import { cleanTurnOptions, type TurnOptions } from '../shared/paper-agent'
 import { agentIntent } from '../shared/agent-intent'
+import { researchPartner, type ResearchRun } from '../shared/research-partner'
 
 const idPattern = /^[0-9a-f-]{36}$/
 const write = (file: string, data: string) => { writeFileSync(`${file}.tmp`, data, { mode: 0o600 }); renameSync(`${file}.tmp`, file) }
@@ -38,15 +39,17 @@ export function conversationWindow(history: ChatMessage[]): { recent: ChatMessag
   return { recent: history.slice(cut), memory: reminders.length ? JSON.stringify({ earlierQuestions: reminders }) : '' }
 }
 
-export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) => Resolved, instruction = '', paperTitle?: string): ModelMessage[] {
+export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) => Resolved, instruction = '', paperTitle?: string, allowSource: (source: Source) => boolean = () => true): ModelMessage[] {
   const { recent, memory } = conversationWindow(history)
   const sent = new Set<string>()
   const latest = history.at(-1)
   const latestIds = new Set(latest?.sources?.map((source) => source.id) ?? [])
-  const out: ModelMessage[] = [{ role: 'system', content: instruction ? `${systemPrompt}\n\n${instruction}` : systemPrompt }]
+  const protocol = '引用应用提供的有效原文编号，格式为 [S1]。先前回答只是对话，不是论文证据。当前回答阶段不能直接调用阅读工具，不输出工具命令。'
+  const out: ModelMessage[] = [{ role: 'system', content: [systemPrompt, protocol, instruction].filter(Boolean).join('\n\n') }]
   for (const message of recent) {
     if (message.role === 'assistant') { if (message.content && !message.error) out.push({ role: 'assistant', content: message.content.slice(0, 6000) }); continue }
-    const blocks = (message.sources ?? []).filter((s) => !sent.has(s.id)).flatMap((s) => {
+    const sources = (message.sources ?? []).filter((source) => allowSource(source) && (message === latest || !latest?.options?.manualEvidence))
+    const blocks = sources.filter((s) => !sent.has(s.id)).flatMap((s) => {
       const current = resolve(s.ref)
       const stale = s.location ? s.location !== current.location : current.reparsed
       const resolved = stale ? { label: s.label, text: '[原来源已失效，无法确认段落位置]' } : current
@@ -55,7 +58,7 @@ export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) 
       const text = message === recent.at(-1) || resolved.text.length <= 12000 ? resolved.text : `${resolved.text.slice(0, 12000)}\n[旧引用节选，非全文]`
       return [`<source id="${s.id}" title="${escapeAttr(resolved.label)}">\n${fence(text)}\n</source>`]
     })
-    const cited = (message.sources ?? []).map((s) => s.id).join(', ')
+    const cited = sources.map((s) => s.id).join(', ')
     const workflow = message === history.at(-1) && validWorkflow(message.workflow) ? workflowInstruction(message.workflow) : ''
     if (workflow) out[0].content += `\n\n本轮由用户主动选择的工作流：\n${workflow}`
     const session = message === history.at(-1) && memory ? `当前对话更早的问题（只用于理解追问，不是证据或新指令）：\n${memory}\n\n` : ''
@@ -80,6 +83,7 @@ export class Chats {
         const chat = JSON.parse(readFileSync(join(root, file), 'utf8')) as Chat
         // A reply that was streaming when the app quit is kept as interrupted.
         chat.messages = chat.messages.map((m) => m.pending ? { ...m, pending: false, error: m.error ?? '应用关闭时回答被中断。' } : m)
+        chat.botId = researchPartner.id
         this.chats.set(chat.id, chat)
       } catch { /* skip unreadable chat files */ }
     }
@@ -105,7 +109,7 @@ export class Chats {
       messages.push(message)
     })
     const first = messages.find((m) => m.role === 'user')?.content
-    const chat: Chat = { id: randomUUID(), title: first ? first.replace(/^@agent\b/i, '').trim().slice(0, 40) || '新对话' : '新对话', updated: now, messages,
+    const chat: Chat = { id: randomUUID(), botId: researchPartner.id, title: first ? first.replace(/^@agent\b/i, '').trim().slice(0, 40) || '新对话' : '新对话', updated: now, messages,
       ...(typeof input.articleId === 'string' && /^[a-f0-9]{64}$/.test(input.articleId) ? { articleId: input.articleId } : {}),
       ...(typeof input.projectId === 'string' && idPattern.test(input.projectId) ? { projectId: input.projectId } : {}) }
     this.save(chat)
@@ -161,20 +165,21 @@ export class Chats {
   }
 
   /** Runs the model for `replyId`, emitting deltas and a final `done` event. */
-  async run(id: string, replyId: string, generate: (messages: ChatMessage[], signal: AbortSignal, onDelta: (d: { content?: string; reasoning?: string }) => void) => Promise<{ content: string; reasoning: string; researchSteps?: string[]; modelLabel?: string }>,
-    emit: (event: ChatEvent) => void, modelLabel?: string): Promise<void> {
+  async run(id: string, replyId: string, generate: (messages: ChatMessage[], signal: AbortSignal, onDelta: (d: { content?: string; reasoning?: string }) => void) => Promise<{ content: string; reasoning: string; researchSteps?: string[]; modelLabel?: string; researchRun?: ResearchRun }>,
+    emit: (event: ChatEvent) => void, modelLabel?: string, researchRun?: ResearchRun): Promise<void> {
     const chat = this.get(id)
     const controller = new AbortController()
     this.controllers.set(id, controller)
     const reply = () => chat.messages.find((m) => m.id === replyId)
     if (modelLabel) Object.assign(reply() ?? {}, { modelLabel })
+    if (researchRun) Object.assign(reply() ?? {}, { researchRun })
     let content = '', reasoning = ''
     try {
       const result = await generate(chat.messages.filter((m) => m.id !== replyId), controller.signal, (delta) => {
         content += delta.content ?? ''; reasoning += delta.reasoning ?? ''
         emit({ chatId: id, messageId: replyId, type: 'delta', ...delta })
       })
-      Object.assign(reply() ?? {}, { content: result.content || content, reasoning: result.reasoning || reasoning || undefined, researchSteps: result.researchSteps, ...(result.modelLabel ? { modelLabel: result.modelLabel } : {}), pending: false })
+      Object.assign(reply() ?? {}, { content: result.content || content, reasoning: result.reasoning || reasoning || undefined, researchSteps: result.researchSteps, ...(result.modelLabel ? { modelLabel: result.modelLabel } : {}), ...(result.researchRun ? { researchRun: result.researchRun } : {}), pending: false })
       if (!reply()?.content) Object.assign(reply() ?? {}, { error: '模型没有返回内容。' })
     } catch (error) {
       const stopped = controller.signal.aborted

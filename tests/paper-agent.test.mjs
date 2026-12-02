@@ -24,7 +24,7 @@ test('whole-paper explanations use section diversity instead of matching generic
   assert.deepEqual(evidence.map((ref) => ref.blockId), ['b-a', 'b-m', 'b-r', 'b-figure', 'b-l'])
   const last = { id: 'turn', role: 'user', content: '讲解文章', created: 2, sources: evidence.map((ref, i) => ({ id: `S${i + 1}`, ref, label: ref.blockId })) }
   const wire = modelMessages([last], (ref) => ({ label: ref.blockId, text: rows.find((b) => b.id === ref.blockId).md }), overviewInstruction)
-  assert.match(wire[0].content, /资深论文研究导师/)
+  assert.match(wire[0].content, /^你是 Margin，用户的研究搭档。/)
   assert.match(wire[0].content, /为什么做/)
   assert.match(wire[1].content, /generalization/)
   assert.doesNotMatch(wire[1].content, /工作记忆/)
