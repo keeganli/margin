@@ -129,6 +129,7 @@ test('offline log matches the current package and distinguishes published histor
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(releaseNotes[0].version, version)
   assert.deepEqual(releaseNotes.map((note) => note.version), releaseNotes.map((note) => note.version).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })))
-  assert.equal(releaseNotes.find((note) => note.version === '0.2.4').publishedOn, '2026-12-01')
+  assert.equal(releaseNotes.find((note) => note.version === '0.2.6').publishedOn, '2026-12-02')
+  assert.ok(releaseNotes.every((note) => /^0\.(2\.[5-9]|[3-9]\.\d+)$|^[1-9]/.test(note.version)), 'releases older than 0.2.5 are removed')
   assert.ok(releaseNotes.slice(1).every((note) => /^\d{4}-\d{2}-\d{2}$/.test(note.publishedOn)))
 })
