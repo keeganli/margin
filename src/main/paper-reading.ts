@@ -52,6 +52,8 @@ export function initialIndices(id: string, blocks: Block[], question: string, ov
   const refs = overview ? overviewEvidence(id, blocks, [], 5) : relevantBlocks(id, blocks, [question, ...translated].join(' '), []).slice(0, 4)
   const result = new Set<number>()
   const sections = paperSections(blocks)
+  const methodQuestion = /方法|架构|模型\s*结构|architecture|model structure|methodology/i.test(question)
+  const formulaQuestion = /公式|推导|\b(?:formulae?|formulas|equations?|derivation)\b/i.test(question)
   for (const { kind, number } of numberedRequests(question)) for (const i of numberedBlocks(blocks, kind, number)) {
     const section = sections.find((s) => i >= s.start && i < s.end)
     for (const neighbor of section ? neighboringIndices(section, i).slice(0, 4) : [i]) result.add(neighbor)
@@ -60,6 +62,22 @@ export function initialIndices(id: string, blocks: Block[], question: string, ov
     const number = match[1] ?? match[2]
     const section = sections.find((row) => row.title.match(/^\s*\d+(?:\.\d+)*/)?.[0]?.trim() === number)
     if (section) for (let i = section.start; i < Math.min(section.end, section.start + 6); i++) result.add(i)
+  }
+  if (formulaQuestion && !numberedRequests(question).length) {
+    const method = sections.find((row) => /methodology|methods?|approach|architecture|方法|模型结构|架构/i.test(row.title))
+    const tail = method && sections.find((row) => row.start > method.start && row.depth <= method.depth)
+    const start = method?.start ?? 0, end = tail?.start ?? blocks.length
+    if (methodQuestion && method) {
+      const intro = blocks.findIndex((block, i) => i > start && i < method.end && block.kind === 'text')
+      if (intro >= 0) result.add(intro)
+    }
+    const ranked = blocks.flatMap((block, i) => block.kind === 'math' && i >= start && i < end ? [i] : [])
+    const focus = ranked.slice(0, 3)
+    for (const i of focus) {
+      result.add(i)
+      if (blocks[i - 1]?.kind === 'text') result.add(i - 1)
+      if (blocks[i + 1]?.kind === 'text') result.add(i + 1)
+    }
   }
   if (translated.length && /结构|机制|怎么|原理|为何|为什么/u.test(question)) {
     const ranked = sections.filter((section) => section.depth > 1).map((section) => ({ section, score: translated.filter((term) => section.title.toLowerCase().includes(term)).length })).filter((row) => row.score > 0)
