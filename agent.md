@@ -40,6 +40,6 @@ npm start        # 预览已构建版本，不是安装包
 npm test
 ```
 
-最近一次验证（v0.2.8 候选）：`npm run build` 成功，`npm test` 全部通过。Agent 循环、工具、上下文组装和工具调用流式解析用模拟端点测试；尚未用真实 TokenHub / DeepSeek 账号做桌面端验收。
+最近一次验证（v0.3.0）：`npm run build` 成功，`npm test` 全部通过。Agent 循环、工具、上下文组装和工具调用流式解析用模拟端点测试；尚未用真实 TokenHub / DeepSeek 账号做桌面端验收。
 
 架构及范围见 [本机 Pi 转发、项目级 Agent 与学术工作流](docs/project-agent-design.md)。应用内工作流采用已审阅的学术方法改写，不执行完整 Nature Skills 包或脚本。尚未实现：离线解析或离线翻译、学术数据库检索和开放获取下载发现、每日精选、签名安装包。Windows 尚未验证。当前目录搜索是本地导航，不是外部论文检索。

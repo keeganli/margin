@@ -12,7 +12,7 @@ type ReleaseNote = {
 /** Bundled, offline history. An undated entry is shown only for that installed version. */
 export const releaseNotes: readonly ReleaseNote[] = [
   {
-    version: '0.2.8', publishedOn: null, channel: '试装版',
+    version: '0.3.0', publishedOn: '2026-12-02', channel: '试装版',
     features: [
       '研究搭档改为工具调用 Agent：模型自己查目录、搜索、按编号找公式图表、读原文和笔记，每轮最多 8 步。DeepSeek 与 TokenHub 使用原生工具调用，本机 Pi 按整篇或目录直发。',
       '重做对话界面。每个对话读一篇论文，选择显示在对话顶部；回答按顺序显示思考过程、每一步读取和正文，出处以小数字标注并可跳回原文或 PDF 页；底部显示步数、token 用量、缓存命中和耗时。',
@@ -48,15 +48,5 @@ export const releaseNotes: readonly ReleaseNote[] = [
       '选中论文后，口语化总览和论文上下文确认会附上可定位的原文；检索无命中时明确区分已选论文与缺少证据。',
       '中文输入法选词时防止误发，向上查阅聊天时不被新回复强制拉回底部。',
     ],
-  },
-  {
-    version: '0.2.4', publishedOn: '2026-12-01', channel: '试装版',
-    fixes: ['新工作区默认使用 MinerU Pipeline 并开启 OCR；保留已保存的选择。', '调整设置页和阅读页界面。'],
-    maintenance: ['MinerU 的连接检查、上传、轮询和下载统一使用同一网络通道，并补充测试。'],
-  },
-  {
-    version: '0.2.2', publishedOn: '2026-12-01', channel: '试装版',
-    features: ['首个公开试装版：支持导入 PDF 或公开网页、按段阅读、笔记、翻译和带引用的 Agent 对话。'],
-    maintenance: ['开发版与安装版使用独立数据目录；原有安装版数据位置不变。'],
   },
 ]
