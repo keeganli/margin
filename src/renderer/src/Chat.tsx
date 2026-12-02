@@ -42,6 +42,10 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLDivElement>(null)
+  const scopeDialog = useRef<HTMLDialogElement>(null)
+  const scopeSearch = useRef<HTMLInputElement>(null)
+  const scopeButton = useRef<HTMLButtonElement>(null)
+  const [paperQuery, setPaperQuery] = useState('')
   const followLatest = useRef(true)
   const composing = useRef(false)
   const [panel, setPanel] = useState<'actions' | 'scope' | 'model' | null>(null)
@@ -58,6 +62,7 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const contextArticle = ready.some((article) => article.id === preferredArticle) ? preferredArticle : null
   const mode = draft.workflow ?? 'ask'
   const researchPapers = ready.filter((article) => !scopedArticleIds || scopedArticleIds.includes(article.id))
+  const filteredPapers = researchPapers.filter((article) => article.title.toLowerCase().includes(paperQuery.trim().toLowerCase()))
   const priorTurn = chat.messages.findLast((row) => row.role === 'user')?.options
   const priorBinding = chat.messages.findLast((row) => row.role === 'user' && agentIntent(row.content) !== 'greeting')?.options?.paperId
   const modelId = draft.modelId ?? priorTurn?.modelId ?? selectedChatModel(model)
@@ -106,8 +111,15 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
     input.current?.focus()
     return () => observer.disconnect()
   }, [chat.id])
+  useLayoutEffect(() => {
+    if (panel !== 'scope') return
+    const dialog = scopeDialog.current
+    dialog?.showModal()
+    scopeSearch.current?.focus()
+    return () => dialog?.close()
+  }, [panel])
   useEffect(() => {
-    if (!panel) return
+    if (!panel || panel === 'scope') return
     const dismiss = (event: PointerEvent) => {
       if (event.target instanceof Node && !composer.current?.contains(event.target)) setPanel(null)
     }
@@ -193,6 +205,15 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
     setPanel(null)
     setMention(null)
     setExpandedRefs(false)
+  }
+  const closeScope = (focusComposer = false) => {
+    setPanel(null)
+    requestAnimationFrame(() => (focusComposer ? input.current : scopeButton.current)?.focus())
+  }
+  const choosePaper = (id?: string) => {
+    if (busy) return
+    onDraft({ ...draft, paperId: id, paperEnabled: Boolean(id) })
+    closeScope(true)
   }
   const chooseModel = (id: ChatModelId, hubId?: string) => {
     onDraft({ ...draft, modelId: id, tokenHubModel: hubId })
@@ -283,7 +304,7 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
             onKeyDown={onKey} onClick={(e) => { setPanel(null); detect(draft.text, e.currentTarget.selectionStart) }} onBlur={() => setMention(null)} />
           <div className="composer-toolbar">
             <button type="button" className="composer-add" aria-label="引用与回答设置" aria-expanded={panel === 'actions'} onClick={() => { setMention(null); setPanel(panel === 'actions' ? null : 'actions') }}><Plus size={17} /></button>
-            <button className="composer-scope" aria-label="证据范围" aria-expanded={panel === 'scope'} onClick={() => { setMention(null); setPanel(panel === 'scope' ? null : 'scope') }}>
+            <button ref={scopeButton} type="button" className="composer-scope" aria-label="证据范围" aria-haspopup="dialog" aria-expanded={panel === 'scope'} onClick={() => { setMention(null); setPaperQuery(''); setPanel('scope') }}>
               <BookOpen size={13} /><span>{intent === 'greeting' ? '不附论文' : paperId ? researchPapers.find((article) => article.id === paperId)?.title : '仅手动引用'}</span>
             </button>
             <button type="button" className="composer-model" aria-label={`切换模型：${currentModelLabel}`} aria-expanded={panel === 'model'} title={currentModelLabel} disabled={busy} onClick={() => { setMention(null); setModelQuery(''); setPanel(panel === 'model' ? null : 'model') }}><Cpu size={13} /><span>{currentModelLabel}</span></button>
@@ -310,14 +331,6 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
           }}>{Object.entries(workflows).map(([id, item]) => <option key={id} value={id}>{item.label}</option>)}</select></label>
         </div>}
         {!enoughSources && <p className="composer-meta">{mode === 'compare' ? '用 @ 引用至少两篇文章' : '请先添加引用'}</p>}
-        {panel === 'scope' && <div className="composer-panel scope-panel">
-          {!!researchPapers.length && <label>证据范围<select aria-label="论文上下文" disabled={busy} value={paperId ?? ''} onChange={(event) => onDraft({ ...draft, paperId: event.target.value || undefined, paperEnabled: Boolean(event.target.value) })}>
-            <option value="">仅手动引用</option>{researchPapers.map((article) => <option key={article.id} value={article.id}>{article.title}</option>)}
-          </select></label>}
-          <span title="计入初始提示、引用和最近历史。不含尚未执行的工具结果，不是 token 或剩余容量。">{intent === 'greeting' ? '快速问候，不发送论文或历史' : context?.local ? '本地提示，不联网' : context ? `上下文约 ${context.chars.toLocaleString('zh-CN')} 字符 · 最近 ${context.historyTurns} 轮` : previewFailed === draft ? '上下文暂无法估算' : '计算上下文…'}</span>
-          {!!scopedArticleIds && <label className="composer-library"><input type="checkbox" checked={includeLibrary} onChange={(e) => setIncludeLibrary(e.target.checked)} />允许手动引用全库</label>}
-          {paperId && intent !== 'greeting' && <p>{verificationRequested(draft.text) ? '本轮会调用只读工具核对这篇论文。' : (context?.added.length ?? 0) > 0 ? `本轮附上 ${context!.added.length} 段原文，与问题一起发送。` : '按问题附上相关原文，不会在聊天前分析整篇论文。'}</p>}
-        </div>}
         {mention && (
           <div className="mentions" role="listbox">
             {options.length ? options.map((option, i) => {
@@ -339,6 +352,30 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
           </div>
         )}
       </div>
+      {panel === 'scope' && <dialog ref={scopeDialog} className="paper-picker" aria-label="选择论文"
+        onCancel={(event) => { event.preventDefault(); closeScope() }} onClick={(event) => { if (event.target === event.currentTarget) closeScope() }}>
+        <div className="paper-picker-shell">
+          <header>
+            <div><h2>选择论文</h2><p>{scopedArticleIds ? '从当前项目选择一篇论文作为聊天上下文。' : '从文库选择一篇论文作为聊天上下文。'}</p></div>
+            <button type="button" title="关闭" aria-label="关闭论文选择" onClick={() => closeScope()}><X size={18} /></button>
+          </header>
+          <input ref={scopeSearch} type="search" aria-label="搜索论文标题" placeholder="搜索论文标题…" value={paperQuery} onChange={(event) => setPaperQuery(event.target.value)} />
+          <button type="button" className="paper-choice paper-manual" aria-pressed={!paperId} disabled={busy} onClick={() => choosePaper()}>
+            <Hash size={16} /><span>仅手动引用</span>{!paperId && <small>当前</small>}
+          </button>
+          <div className="paper-picker-list" role="group" aria-label="可选论文">
+            {filteredPapers.map((article) => <button type="button" className="paper-choice" key={article.id} aria-pressed={article.id === paperId} disabled={busy} onClick={() => choosePaper(article.id)}>
+              <FileText size={16} /><span>{article.title}</span>{article.id === paperId && <small>当前</small>}
+            </button>)}
+            {!filteredPapers.length && <p className="paper-picker-empty">{researchPapers.length ? '没有匹配的论文。' : '这里还没有已解析的论文。'}</p>}
+          </div>
+          <footer>
+            <p title="计入初始提示、引用和最近历史。不含尚未执行的工具结果，不是 token 或剩余容量。">{busy ? '回答生成中，完成后可以切换论文。' : intent === 'greeting' ? '快速问候，不发送论文或历史。' : context?.local ? '本地提示，不联网。' : context ? `上下文约 ${context.chars.toLocaleString('zh-CN')} 字符 · 最近 ${context.historyTurns} 轮` : previewFailed === draft ? '上下文暂无法估算。' : '计算上下文…'}</p>
+            {paperId && intent !== 'greeting' && !busy && <p>{verificationRequested(draft.text) ? '本轮会调用只读工具核对这篇论文。' : context?.added.length ? `本轮附上 ${context.added.length} 段原文。` : '按问题附上相关原文，不会默认发送整篇。'}</p>}
+            {!!scopedArticleIds && <label><input type="checkbox" checked={includeLibrary} onChange={(event) => setIncludeLibrary(event.target.checked)} />允许用 @ 手动引用全库</label>}
+          </footer>
+        </div>
+      </dialog>}
     </div>
   )
 }

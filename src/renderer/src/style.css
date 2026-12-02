@@ -335,6 +335,26 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .composer-meta { display: flex; align-items: center; flex-wrap: wrap; margin-top: 3px; gap: 2px 8px; color: var(--muted); font-size: 11px }
 .composer-scope { max-width: 36%; padding: 4px 5px }
 .composer-panel { position: absolute; z-index: 5; bottom: calc(100% + 4px); left: 0; display: grid; gap: 8px; width: min(100%, 330px); max-height: 55vh; overflow: auto; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--text-soft); box-shadow: 0 8px 25px var(--shadow); font-size: 12px }
+.paper-picker { width: min(620px, calc(100vw - 32px)); max-height: min(650px, calc(100dvh - 32px)); padding: 0; overflow: hidden; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 70px var(--shadow) }
+.paper-picker::backdrop { background: #0007 }
+.paper-picker-shell { display: flex; flex-direction: column; gap: 10px; max-height: min(648px, calc(100dvh - 34px)); padding: 16px }
+.paper-picker header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px }
+.paper-picker header button { display: grid; place-items: center; width: 30px; height: 30px; flex: none; color: var(--muted); border-radius: 8px }
+.paper-picker header button:hover { background: var(--hover); color: var(--text) }
+.paper-picker h2 { margin: 0 0 4px; font-size: 17px }
+.paper-picker p { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.paper-picker input[type='search'] { width: 100%; padding: 8px 10px }
+.paper-picker-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 3px }
+.paper-choice { display: flex; align-items: flex-start; gap: 8px; width: 100%; border: 1px solid transparent; border-radius: 8px; text-align: left; padding: 9px 10px; line-height: 1.45; flex: none }
+.paper-choice svg { flex: none; margin-top: 2px; color: var(--muted) }
+.paper-choice span { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere }
+.paper-choice:hover { background: var(--hover) }
+.paper-choice[aria-pressed='true'] { border-color: color-mix(in srgb, var(--accent), var(--line)); background: var(--accent-soft) }
+.paper-choice small { flex: none; color: var(--accent) }
+.paper-manual { border-color: var(--line) }
+.paper-picker .paper-picker-empty { padding: 12px 8px }
+.paper-picker footer { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line) }
+.paper-picker footer label { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted) }
 .composer-panel label { display: flex; align-items: center; gap: 5px; white-space: nowrap }
 .composer-panel select { flex: 1; min-width: 0; text-overflow: ellipsis }
 .composer-panel p { margin: 0 }
