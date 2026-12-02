@@ -9,3 +9,6 @@ pi-session-*.html
 .env
 .env.*
 !.env.example
+
+# Local development checklists, never published
+docs/releases/*-plan.md
