@@ -107,8 +107,7 @@ else {
         return piStream(config, app.getPath('userData'), messages, signal, onDelta)
       }
       const key = store.secret(config.backend)
-      if (config.backend === 'deepseek') return deepseek.stream(config, key, messages, signal, onDelta)
-      return { content: await deepseek.complete(config, key, messages, AbortSignal.any([signal, AbortSignal.timeout(180_000)])), reasoning: '' }
+      return deepseek.stream(config, key, messages, signal, onDelta)
     }
     const permittedPaper = (chat: Chat, id?: string): string | undefined => {
       if (!id) return undefined
@@ -119,7 +118,7 @@ else {
       const source = articles.resolve(ref, intent === 'overview' ? Math.min(1800, config.fullTextLimit) : config.fullTextLimit)
       return intent === 'overview' && source.text.length > 3600 ? { ...source, truncated: true, text: `${source.text.slice(0, 3600)}\n[仅提供本段节选]` } : source
     }
-    const selectPaperReply = '可以。请先在输入框下面的「论文上下文」选择要讲解的论文，或者在阅读该论文时打开侧边对话。选好后我会从研究问题、方法、结果和局限讲起。'
+    const selectPaperReply = '可以。请先在输入框的「证据范围」里选择要讲解的论文，或者在阅读该论文时打开侧边对话。选好后我会从研究问题、方法、结果和局限讲起。'
     const toolLabels: Record<ResearchTool, string> = { paper_outline: '查看论文目录', paper_search: '搜索相关原文', paper_read: '核读论文段落' }
     const turnContext = (chat: Chat, text: string, refs: Reference[], options?: TurnOptions) => {
       if (typeof text !== 'string' || text.length > 40000 || !Array.isArray(refs) || refs.length > maxRefs || !refs.every(validReference)) throw new Error('消息或引用无效。')
@@ -158,7 +157,7 @@ else {
           if (!last.options?.modelId && config.backend !== 'pi' && !store.secret(config.backend)) return fallback
           progress('正在等待模型回答…')
           try {
-            const result = await generate({ ...config, thinking: false }, modelMessages([{ ...last, refs: [], sources: [] }], resolve), AbortSignal.any([signal, AbortSignal.timeout(8_000)]), () => {})
+            const result = await generate({ ...config, thinking: false }, modelMessages([{ ...last, refs: [], sources: [] }], resolve), AbortSignal.any([signal, AbortSignal.timeout(8_000)]), config.backend === 'tokenhub' ? onDelta : () => {})
             return result.content.trim() ? { content: result.content, reasoning: '' } : fallback
           } catch (error) { signal.throwIfAborted(); if (last.options?.modelId || config.backend === 'tokenhub') throw error; return fallback }
         }
@@ -186,7 +185,7 @@ else {
         try {
           return { ...await generate(config, history, AbortSignal.any([signal, deadline]), onDelta), researchSteps: [...new Set(steps)] }
         } catch (error) {
-          if (deadline.aborted && !signal.aborted) throw new Error('模型在 75 秒内未完成回答。可以降低思考强度后重新生成，或先在模型设置中测试连接。')
+          if (deadline.aborted && !signal.aborted) throw new Error(config.backend === 'tokenhub' ? '模型在 75 秒内未完成回答。可以重试，或在模型设置中测试连接。' : '模型在 75 秒内未完成回答。可以降低思考强度后重新生成，或先在模型设置中测试连接。')
           throw error
         }
       }, emit, local ? 'Margin · 本地' : modelLabel(config))
@@ -332,8 +331,9 @@ else {
         return `Pi 连接正常 · ${config.piModel}`
       }
       if (config.backend === 'tokenhub') {
-        await deepseek.complete(config, store.secret('tokenhub'), [{ role: 'user', content: '请只回答 OK。' }], AbortSignal.any([shutdown.signal, AbortSignal.timeout(45_000)]))
-        return `TokenHub 连接正常 · ${config.tokenHubModel}（非流式）`
+        let streamed = false
+        await deepseek.stream(config, store.secret('tokenhub'), [{ role: 'user', content: '请只回答 OK。' }], AbortSignal.any([shutdown.signal, AbortSignal.timeout(45_000)]), (delta) => { if (delta.content) streamed = true })
+        return `TokenHub 连接正常 · ${config.tokenHubModel}（${streamed ? '流式' : '服务端一次性返回'}）`
       }
       const key = store.secret('deepseek')
       if (!key) throw new Error('还没有填写 DeepSeek API Key。')

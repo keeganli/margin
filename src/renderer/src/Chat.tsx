@@ -59,7 +59,7 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const mode = draft.workflow ?? 'ask'
   const researchPapers = ready.filter((article) => !scopedArticleIds || scopedArticleIds.includes(article.id))
   const priorTurn = chat.messages.findLast((row) => row.role === 'user')?.options
-  const priorBinding = priorTurn?.paperId
+  const priorBinding = chat.messages.findLast((row) => row.role === 'user' && agentIntent(row.content) !== 'greeting')?.options?.paperId
   const modelId = draft.modelId ?? priorTurn?.modelId ?? selectedChatModel(model)
   const modelOverride = draft.modelId ?? priorTurn?.modelId ?? (configuredModels.includes(modelId) ? modelId : undefined)
   const tokenHubModel = modelId === 'tokenhub' ? (draft.modelId ? draft.tokenHubModel : priorTurn?.tokenHubModel) ?? model.tokenHubModel : undefined
@@ -295,7 +295,7 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
           {configuredModels.length === 0 && <p>尚未配置聊天模型。</p>}
           {configuredModels.includes('tokenhub') && tokenHubChoices.length > 5 && <input type="search" value={modelQuery} placeholder="搜索模型…" aria-label="搜索模型" onChange={(event) => setModelQuery(event.target.value)} />}
           {configuredModels.filter((id) => id !== 'tokenhub' && matchesModel(chatModelLabel(model, id))).map((id) => <button type="button" key={id} className="composer-model-option" aria-pressed={id === modelId} onClick={() => chooseModel(id)}>{chatModelLabel(model, id)}</button>)}
-          {configuredModels.includes('tokenhub') && tokenHubChoices.filter((id) => matchesModel(`TokenHub · ${id}`)).map((id) => <button type="button" key={`hub:${id}`} className="composer-model-option" aria-pressed={id === tokenHubModel} onClick={() => chooseModel('tokenhub', id)}>TokenHub · {id}<small>非流式</small></button>)}
+          {configuredModels.includes('tokenhub') && tokenHubChoices.filter((id) => matchesModel(`TokenHub · ${id}`)).map((id) => <button type="button" key={`hub:${id}`} className="composer-model-option" aria-pressed={id === tokenHubModel} onClick={() => chooseModel('tokenhub', id)}>TokenHub · {id}</button>)}
           <button type="button" className="composer-model-option" onClick={() => { setPanel(null); onModelSettings() }}>配置模型…</button>
         </div>}
         {panel === 'actions' && <div className="composer-panel">

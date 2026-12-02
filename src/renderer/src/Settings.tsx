@@ -137,7 +137,7 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
             <button type="button" disabled={!secrets.tokenhub || tokenHubCatalog.loading} onClick={onRefreshTokenHub}>刷新模型</button>
             <span className="status" role="status">{!secrets.tokenhub ? '请先保存聊天 Key' : tokenHubCatalog.loading ? '正在读取…' : tokenHubCatalog.error ? `无法读取目录，可手动填写。${tokenHubCatalog.error}` : tokenHubCatalog.models.length ? `已发现 ${tokenHubCatalog.models.length} 个模型` : '目录未返回模型，可手动填写。'}</span>
           </Row>
-          <Row label="TokenHub 默认模型" hint="可从目录选择或手填 ID。当前使用非流式对话。"><input key={m.tokenHubModel} list="tokenhub-model-ids" aria-label="TokenHub 默认模型" defaultValue={m.tokenHubModel} maxLength={128} onBlur={(event) => {
+          <Row label="TokenHub 默认模型" hint="可从目录选择或手填 ID。聊天优先使用流式输出。"><input key={m.tokenHubModel} list="tokenhub-model-ids" aria-label="TokenHub 默认模型" defaultValue={m.tokenHubModel} maxLength={128} onBlur={(event) => {
             const model = event.currentTarget.value.trim()
             if (tokenHubModelPattern.test(model)) update('model', { tokenHubModel: model })
             else event.currentTarget.value = m.tokenHubModel
