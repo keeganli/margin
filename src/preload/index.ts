@@ -37,6 +37,7 @@ const api: MarginAPI = {
   secrets: call('secrets:get'),
   setSecret: call('secrets:set'),
   testModel: call('settings:testModel'),
+  tokenHubModels: call('settings:tokenHubModels'),
   piAgentPath: call('settings:piAgentPath'),
   choosePiExecutable: call('settings:choosePiExecutable'),
   testMineru: call('settings:testMineru'),

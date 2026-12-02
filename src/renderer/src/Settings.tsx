@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ClipboardList, FolderOpen, Keyboard, Languages, Monitor, Moon, Network, Palette, Sparkles, Sun, BookOpen, Database, FileSearch } from 'lucide-react'
 import type { Secrets } from '../../shared/articles'
-import { chatModelLabel, defaultSettings, languages, pageWidths, targetLanguages, shortcutLabels, uiFonts, tokenHubBaseUrl, validBaseUrl, validPiModel, validProxy, type Settings as Prefs, type ShortcutAction } from '../../shared/settings'
+import { chatModelLabel, defaultSettings, languages, pageWidths, targetLanguages, shortcutLabels, uiFonts, tokenHubBaseUrl, tokenHubModelPattern, validBaseUrl, validPiModel, validProxy, type Settings as Prefs, type ShortcutAction, type TokenHubCatalog } from '../../shared/settings'
 import { api, errorText, mac } from './api'
 import { Manual } from './Manual'
 import { ReleaseNotes } from './ReleaseNotes'
@@ -13,7 +13,7 @@ const sections: [Section, string, typeof Palette][] = [
   ['network', '网络', Network], ['data', '数据', Database], ['shortcuts', '快捷键', Keyboard], ['manual', '用户手册', BookOpen], ['releases', '更新日志', ClipboardList],
 ]
 const accents = ['#8b7cf6', '#4f8cf7', '#2fa37a', '#e0913a', '#e0556b', '#7a7d86']
-type Props = { initialSection?: Section; settings: Prefs; secrets: Secrets; onChange: (settings: Prefs) => void; onSecrets: () => void; onError: (message: string) => void }
+type Props = { initialSection?: Section; settings: Prefs; secrets: Secrets; tokenHubCatalog: TokenHubCatalog; onRefreshTokenHub: () => void; onChange: (settings: Prefs) => void; onSecrets: (service: keyof Secrets) => void; onError: (message: string) => void }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return <div className="set-row"><div className="set-label">{label}{hint && <small>{hint}</small>}</div><div className="set-control">{children}</div></div>
@@ -28,10 +28,10 @@ function Slider({ value, min, max, step, unit, onChange }: { value: number; min:
   return <div className="slider"><input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} /><span>{value}{unit}</span></div>
 }
 
-function SecretField({ service, configured, onSaved, onError }: { service: keyof Secrets; configured: boolean; onSaved: () => void; onError: (m: string) => void }) {
+function SecretField({ service, configured, onSaved, onError }: { service: keyof Secrets; configured: boolean; onSaved: (service: keyof Secrets) => void; onError: (m: string) => void }) {
   const [value, setValue] = useState('')
   const [saved, setSaved] = useState(false)
-  const save = (next: string) => api.setSecret(service, next).then(() => { setValue(''); setSaved(true); setTimeout(() => setSaved(false), 1500); onSaved() }).catch((e) => onError(errorText(e)))
+  const save = (next: string) => api.setSecret(service, next).then(() => { setValue(''); setSaved(true); setTimeout(() => setSaved(false), 1500); onSaved(service) }).catch((e) => onError(errorText(e)))
   return (
     <div className="secret">
       <input type="password" autoComplete="off" spellCheck={false} value={value} placeholder={configured ? '已配置（输入新 Key 以替换）' : '粘贴 API Key'} onChange={(e) => setValue(e.target.value)}
@@ -60,7 +60,7 @@ function ShortcutField({ action, value, onChange }: { action: ShortcutAction; va
   )
 }
 
-export function SettingsPage({ initialSection = 'appearance', settings, secrets, onChange, onSecrets, onError }: Props) {
+export function SettingsPage({ initialSection = 'appearance', settings, secrets, tokenHubCatalog, onRefreshTokenHub, onChange, onSecrets, onError }: Props) {
   const [section, setSection] = useState<Section>(initialSection)
   const [status, setStatus] = useState<Record<string, string>>({})
   const [dataPath, setDataPath] = useState('')
@@ -133,11 +133,15 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
           </> : modelProvider === 'tokenhub' ? <>
           <Row label="聊天 API Key" hint="单独保存在本机，不与翻译共用。"><SecretField service="tokenhub" configured={secrets.tokenhub} onSaved={onSecrets} onError={onError} /></Row>
           <Row label="Base URL"><code className="path">{tokenHubBaseUrl}</code></Row>
-          <Row label="模型" hint="暂使用非流式回答，完成后一次显示。"><input key={m.tokenHubModel} defaultValue={m.tokenHubModel} maxLength={80} onBlur={(event) => {
+          <Row label="模型目录" hint="保存聊天 Key 后自动读取，实际对话能力以服务商为准。">
+            <button type="button" disabled={!secrets.tokenhub || tokenHubCatalog.loading} onClick={onRefreshTokenHub}>刷新模型</button>
+            <span className="status" role="status">{!secrets.tokenhub ? '请先保存聊天 Key' : tokenHubCatalog.loading ? '正在读取…' : tokenHubCatalog.error ? `无法读取目录，可手动填写。${tokenHubCatalog.error}` : tokenHubCatalog.models.length ? `已发现 ${tokenHubCatalog.models.length} 个模型` : '目录未返回模型，可手动填写。'}</span>
+          </Row>
+          <Row label="TokenHub 默认模型" hint="可从目录选择或手填 ID。当前使用非流式对话。"><input key={m.tokenHubModel} list="tokenhub-model-ids" aria-label="TokenHub 默认模型" defaultValue={m.tokenHubModel} maxLength={128} onBlur={(event) => {
             const model = event.currentTarget.value.trim()
-            if (/^[\w.:/-]{1,80}$/.test(model)) update('model', { tokenHubModel: model })
+            if (tokenHubModelPattern.test(model)) update('model', { tokenHubModel: model })
             else event.currentTarget.value = m.tokenHubModel
-          }} /></Row>
+          }} /><datalist id="tokenhub-model-ids">{tokenHubCatalog.models.map((id) => <option key={id} value={id} />)}</datalist></Row>
           </> : <>
           <Row label="API Key" hint="经系统钥匙串加密保存在本机"><SecretField service="deepseek" configured={secrets.deepseek} onSaved={onSecrets} onError={onError} /></Row>
           <Row label="Base URL" hint="OpenAI 兼容接口">

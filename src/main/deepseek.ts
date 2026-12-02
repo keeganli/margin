@@ -1,4 +1,4 @@
-import { tokenHubBaseUrl, type Settings } from '../shared/settings'
+import { tokenHubBaseUrl, tokenHubModelPattern, type Settings } from '../shared/settings'
 import { expertPrompt } from '../shared/paper-agent'
 
 export type ModelMessage = { role: 'system' | 'user' | 'assistant'; content: string }
@@ -70,6 +70,23 @@ export async function complete(settings: Settings['model'], key: string, message
   const answer = data.choices?.[0]?.message?.content?.trim()
   if (!answer) throw new Error('模型没有返回内容。')
   return answer.slice(0, maxOutput)
+}
+
+export async function listTokenHubModels(key: string, signal = AbortSignal.timeout(15_000)): Promise<string[]> {
+  if (!key) throw new Error('请先填写 TokenHub 聊天 API Key。')
+  const response = await http(`${tokenHubBaseUrl}/models`, {
+    method: 'GET', redirect: 'error', signal,
+    headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+  })
+  if (!response.ok) throw await failure(response, 'TokenHub')
+  const data = (await response.json()) as { data?: { id?: unknown }[] } | null
+  if (!Array.isArray(data?.data)) throw new Error('TokenHub 返回了无法识别的模型目录。')
+  const models = new Set<string>()
+  for (const row of data.data) {
+    if (typeof row?.id === 'string' && tokenHubModelPattern.test(row.id)) models.add(row.id)
+    if (models.size >= 500) break
+  }
+  return [...models].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
 }
 
 export const systemPrompt = expertPrompt

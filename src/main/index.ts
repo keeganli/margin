@@ -96,7 +96,7 @@ else {
     const modelConfig = (options?: TurnOptions): Settings['model'] => {
       const saved = store.get().model
       const id = options?.modelId
-      const config = !id ? saved : id === 'pi' || id === 'tokenhub' ? { ...saved, backend: id } : { ...saved, backend: 'deepseek' as const, model: id }
+      const config = !id ? saved : id === 'pi' || id === 'tokenhub' ? { ...saved, backend: id, tokenHubModel: id === 'tokenhub' ? options.tokenHubModel ?? saved.tokenHubModel : saved.tokenHubModel } : { ...saved, backend: 'deepseek' as const, model: id }
       const thinking = options?.thinking
       if (!thinking || thinking === 'default') return config
       return thinking === 'off' ? { ...config, thinking: false } : { ...config, thinking: true, effort: thinking }
@@ -321,6 +321,7 @@ else {
       const latest = store.get()
       return store.save({ ...latest, model: { ...latest.model, piPath: path } }).model.piPath
     })
+    handle('settings:tokenHubModels', () => deepseek.listTokenHubModels(store.secret('tokenhub'), AbortSignal.any([shutdown.signal, AbortSignal.timeout(15_000)])))
     handle('settings:testModel', async (provider?: Settings['model']['backend'], requestedPiModel?: string) => {
       if (provider !== undefined && !['deepseek', 'tokenhub', 'pi'].includes(provider)) throw new Error('未知的模型服务商。')
       const saved = store.get().model
