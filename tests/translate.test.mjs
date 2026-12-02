@@ -5,11 +5,19 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { buildBlocks } from '../src/shared/blocks.ts'
 import { defaultSettings } from '../src/shared/settings.ts'
-import { estimatedTokens, mask, planTranslation, prompt, split, translationBudget, units, unmask } from '../src/shared/translate.ts'
+import { estimatedTokens, mask, planTranslation, prompt, split, translationBudget, translationPercent, units, unmask } from '../src/shared/translate.ts'
 import { Translator } from '../src/main/translator.ts'
 import { TranslationRate } from '../src/main/translation-rate.ts'
 
 const md = '# A Paper\n\nAlice Bob\n\n## 1 Introduction\n\nLoops scale as $O(n^2)$ with depth.\n\n$$\nE = mc^2\n$$\n\n![](images/a.png)  \nFigure 1: Overview of loops.\n\n## References\n\n- [1] A. Author. Title.'
+
+test('displayed progress uses percentages and never rounds unfinished work to 100%', () => {
+  const percent = (status, done, total) => translationPercent({ status, done, total, target: '简体中文' })
+  assert.equal(percent('running', 64, 128), 50)
+  assert.equal(percent('failed', 138, 139), 99)
+  assert.equal(percent('stopped', 0, 0), 0)
+  assert.equal(percent('done', 139, 139), 100)
+})
 
 test('selects translatable text: headings, paragraphs, captions; skips formulas, authors and references', () => {
   const list = units(buildBlocks({ markdown: md }))
