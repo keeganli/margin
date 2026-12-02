@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { Articles } from '../src/main/articles.ts'
-import { assignSources, modelMessages } from '../src/main/chats.ts'
+import { assignSources } from '../src/main/chats.ts'
+import { buildContext } from '../src/main/agent/context.ts'
 import { useFetch } from '../src/main/mineru.ts'
 import { certifyRemap } from '../src/main/note-evidence.ts'
 import { rememberStop, returnStop } from '../src/shared/reading-history.ts'
@@ -111,7 +112,7 @@ test('re-parse keeps notes but refuses changed sources and never attributes to a
   assert.doesNotMatch(md, /Unrelated new result|第 7 页/)
   assert.match(articles.exportDocument(pdf, 'assets').markdown, /未能确认原文位置的笔记/)
   const messages = [{ role: 'user', content: 'Why?', sources: [source] }]
-  assert.match(modelMessages(messages, (row) => articles.resolve(row, 1000)).at(-1).content, /原来源已失效/)
+  assert.match(buildContext({ papers: [], history: messages, resolve: (row) => articles.resolve(row, 1000), window: 262144 }).messages.at(-1).content, /原来源已失效/)
 })
 
 test('certified remaps require a unique unchanged excerpt and do not assume a conflicting page', () => {
@@ -128,6 +129,7 @@ test('offline log matches the current package and distinguishes published histor
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(releaseNotes[0].version, version)
   assert.deepEqual(releaseNotes.map((note) => note.version), releaseNotes.map((note) => note.version).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })))
-  assert.equal(releaseNotes.find((note) => note.version === '0.2.4').publishedOn, '2026-12-01')
+  assert.equal(releaseNotes.find((note) => note.version === '0.2.6').publishedOn, '2026-12-02')
+  assert.ok(releaseNotes.every((note) => /^0\.(2\.[5-9]|[3-9]\.\d+)$|^[1-9]/.test(note.version)), 'releases older than 0.2.5 are removed')
   assert.ok(releaseNotes.slice(1).every((note) => /^\d{4}-\d{2}-\d{2}$/.test(note.publishedOn)))
 })

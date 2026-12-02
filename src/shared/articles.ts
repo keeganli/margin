@@ -1,8 +1,7 @@
 import type { Chat, ChatEvent, ChatInput, ChatSummary, Reference, Source } from './chat'
 import type { Settings } from './settings'
 import type { PartnerPreferences, Project, ProjectInput } from './projects'
-import type { Workflow } from './workflows'
-import type { ContextPreview, TurnOptions } from './paper-agent'
+import type { TurnOptions } from './paper-agent'
 
 /** Background translation progress, stored with the article entry. */
 export type TranslationState = { status: 'running' | 'done' | 'failed' | 'stopped'; done: number; total: number; detail?: string; target: string }
@@ -78,14 +77,18 @@ export interface MarginAPI {
   dataPath(): Promise<string>
   revealData(): Promise<void>
   clearCache(): Promise<void>
+  /** Writes a blank config template. Resolves false if the user cancels. */
+  exportConfig(): Promise<boolean>
+  /** Reads a config file the user picks. Resolves null if cancelled. */
+  importConfig(): Promise<{ file: string; applied: string[]; warnings: string[] } | null>
 
   chats(): Promise<ChatSummary[]>
   chat(id: string): Promise<Chat>
   createChat(input?: ChatInput): Promise<Chat>
   renameChat(id: string, title: string): Promise<void>
   deleteChat(id: string): Promise<void>
-  send(id: string, content: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions): Promise<Chat>
-  previewChat(id: string, content: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions): Promise<ContextPreview>
+  send(id: string, content: string, refs: Reference[], options?: TurnOptions): Promise<Chat>
+  setChatPapers(id: string, paperIds: string[]): Promise<Chat>
   regenerate(id: string): Promise<Chat>
   stop(id: string): Promise<void>
   onChatEvent(listener: (event: ChatEvent) => void): () => void

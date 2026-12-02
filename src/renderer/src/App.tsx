@@ -1,19 +1,20 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Download, FileText, Languages, Pause, Play, Library, Link, ListTree, Maximize2, MessageSquareText, MessagesSquare, NotebookPen, PanelRight, Pencil, Plus, RefreshCw, Search, Settings as SettingsIcon, Trash2, Upload, X } from 'lucide-react'
+import { ArrowLeft, Download, FileText, Languages, Pause, Play, Library, Link, ListTree, Maximize2, MessageSquareText, MessagesSquare, NotebookPen, PanelRight, Pencil, Plus, RefreshCw, Search, Settings as SettingsIcon, Trash2, Upload, X, PanelLeft } from 'lucide-react'
 import 'katex/dist/katex.min.css'
 import type { Article, ArticleContent, ArticleNote, Secrets, Translations } from '../../shared/articles'
 import { buildBlocks, pdfPage } from '../../shared/blocks'
 import { translationPercent } from '../../shared/translate'
 import type { ReadingPosition } from '../../shared/reading-position'
 import { rememberStop, returnStop, type ReadingStop } from '../../shared/reading-history'
-import type { Chat, ChatEvent, ChatMessage, ChatSummary, Reference, Source } from '../../shared/chat'
-import type { PartnerPreferences, Project, ProjectInput } from '../../shared/projects'
-import { answerMarkdown, workflows, type Workflow } from '../../shared/workflows'
+import { applyEvent, type Chat, type ChatEvent, type ChatMessage, type ChatSummary, type Reference, type Source } from '../../shared/chat'
+import type { Project, ProjectInput } from '../../shared/projects'
+import { answerMarkdown, templates } from '../../shared/workflows'
 import type { TurnOptions } from '../../shared/paper-agent'
 import { closeTab, emptyBucket, focusTab, libraryWorkspace, moveTab, normalizeLayout, openTab, pruneLayout, tabKey, type WorkspaceLayout, type WorkspaceTab } from '../../shared/workspaces'
 import { chatModelIds, type Settings as Prefs, type SidebarTab, type TokenHubCatalog, type TranslationView } from '../../shared/settings'
 import { api, errorText } from './api'
-import { ChatView, type ArticleIndex, type Draft } from './Chat'
+import { plainAnswer } from './render'
+import { ChatView, type ArticleIndex, type Draft } from './chat/ChatView'
 import { Palette, type Command } from './Palette'
 import { QuickBar } from './QuickBar'
 import { ProjectEditor, ProjectHome } from './Projects'
@@ -62,7 +63,6 @@ export function App() {
   }, [secrets.tokenhub, tokenHubRefresh])
   const [articles, setArticles] = useState<Article[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [partner, setPartner] = useState<PartnerPreferences>({ explanation: '', wholePaperConsent: false })
   const [layout, setLayout] = useState<WorkspaceLayout>(() => normalizeLayout(localValue(layoutKey)))
   const [catalogReady, setCatalogReady] = useState(false)
   const workspace = layout.active
@@ -86,6 +86,7 @@ export function App() {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [tab, setTab] = useState<SidebarTab>('library')
   const [sidebar, setSidebar] = useState(true)
+  const [configRevision, setConfigRevision] = useState(0)
   const [query, setQuery] = useState('')
   const [error, setError] = useState('')
   const [evidencePdf, setEvidencePdf] = useState<{ id: string; page: number; length: number } | null>(null)
@@ -118,7 +119,6 @@ export function App() {
 
   useEffect(() => {
     void api.settings().then(setSettings).catch(fail)
-    void api.partner().then(setPartner).catch(fail)
     void api.secrets().then(setSecrets).catch(fail)
     void Promise.all([api.projects(), api.list(), api.chats()]).then(([p, a, c]) => {
       setProjects(p); setArticles(a); setChatList(c); setLayout((before) => pruneLayout(before, catalog(p, a, c))); setCatalogReady(true)
@@ -152,10 +152,7 @@ export function App() {
       if (!chat) return all
       const messages = chat.messages.map((m) => {
         if (event.type === 'done' && event.user?.id === m.id) return event.user
-        if (m.id !== event.messageId) return m
-        if (event.type === 'done') return event.message
-        if (event.type === 'progress') return { ...m, activity: event.label }
-        return { ...m, content: m.content + (event.content ?? ''), reasoning: (m.reasoning ?? '') + (event.reasoning ?? '') || undefined }
+        return m.id === event.messageId ? applyEvent(m, event) : m
       })
       if (event.type === 'done') {
         if (event.user && !messages.some((m) => m.id === event.user?.id)) messages.push(event.user)
@@ -300,15 +297,25 @@ export function App() {
   const addRef = useCallback((chatId: string, ref: Reference) => setDrafts((all) => {
     const draft = all[chatId] ?? emptyDraft
     if (draft.refs.some((r) => JSON.stringify(r) === JSON.stringify(ref))) return all
-    return { ...all, [chatId]: { ...draft, refs: [...draft.refs, ref], ...((ref.kind === 'block' || ref.kind === 'quote') ? { paperId: ref.articleId, paperEnabled: true, focusBlockId: ref.blockId } : {}) } }
+    return { ...all, [chatId]: { ...draft, refs: [...draft.refs, ref] } }
   }), [])
+  const setChatPapers = useCallback(async (chatId: string, paperIds: string[]) => {
+    const updated = await api.setChatPapers(chatId, paperIds)
+    setChats((all) => ({ ...all, [chatId]: updated }))
+    const { messages: _messages, ...summary } = updated
+    setChatList((rows) => rows.map((row) => row.id === chatId ? summary : row))
+  }, [])
+  /** A chat reads one paper. Quoting into an empty chat sets its paper; quoting elsewhere only adds the quote. */
+  const includePaper = useCallback(async (chatId: string, articleId: string) => {
+    const chat = chats[chatId] ?? await api.chat(chatId)
+    if (!(chat.paperIds ?? []).length) await setChatPapers(chatId, [articleId])
+  }, [chats, setChatPapers])
   const onQuote = useCallback((ref: Reference, ask: boolean) => run(async () => {
-    if (!ask) { addRef(await ensureDock(), ref); return }
+    if (!ask) { const chatId = await ensureDock(); addRef(chatId, ref); await includePaper(chatId, ref.articleId); return }
     const chat = await newChat({ articleId: ref.articleId })
-    setDraft(chat.id, { text: workflows.explain.prompt, refs: [ref], workflow: 'explain', paperId: ref.articleId, paperEnabled: true,
-      focusBlockId: ref.kind === 'quote' || ref.kind === 'block' ? ref.blockId : undefined })
+    setDraft(chat.id, { text: templates.find((row) => row.command === '讲透')!.text, refs: [ref] })
     setDock({ open: true, chatId: chat.id })
-  }), [run, ensureDock, addRef, newChat, setDraft])
+  }), [run, ensureDock, addRef, includePaper, newChat, setDraft])
   const onContinue = useCallback((note: ArticleNote) => run(async () => {
     if (!articleId || !note.answer) return
     const chat = await newChat({ articleId, refs: [{ kind: 'block', articleId, blockId: note.block }], seed: [
@@ -316,15 +323,15 @@ export function App() {
     setDock({ open: true, chatId: chat.id })
   }), [run, articleId, newChat])
 
+  // Events can arrive before the IPC reply; keep whatever already streamed in.
   const acceptReply = (chat: Chat) => setChats((all) => ({ ...all, [chat.id]: { ...chat, messages: chat.messages.map((message) => {
     const arrived = all[chat.id]?.messages.find((row) => row.id === message.id)
-    if (message.role === 'user' && arrived?.role === 'user' && ((arrived.sources?.length ?? 0) > (message.sources?.length ?? 0) || (arrived.reading?.requestedSourceIds.length ?? 0) > (message.reading?.requestedSourceIds.length ?? 0))) return arrived
-    return message.pending && arrived && !arrived.pending ? arrived : message
+    return message.pending && arrived && (!arrived.pending || (arrived.parts?.length ?? 0) > (message.parts?.length ?? 0)) ? arrived : message
   }) } }))
-  const send = (chatId: string, text: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => run(async () => {
-    const chat = await api.send(chatId, text, refs, workflow, options)
-    acceptReply(chat)
-    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: options?.modelId, tokenHubModel: options?.tokenHubModel, paperId: options?.paperId, focusBlockId: options?.focusBlockId, paperEnabled: options?.paperId ? true : options?.manualEvidence ? false : undefined })
+  const send = (chatId: string, text: string, refs: Reference[], options?: TurnOptions) => run(async () => {
+    const draft = drafts[chatId]
+    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: draft?.modelId, tokenHubModel: draft?.tokenHubModel })
+    try { acceptReply(await api.send(chatId, text, refs, options)) } catch (error) { setDraft(chatId, draft ?? { ...emptyDraft, text, refs }); throw error }
     void refreshChats()
   })
   const regenerate = (chatId: string) => run(async () => { acceptReply(await api.regenerate(chatId)) })
@@ -372,10 +379,12 @@ export function App() {
     const position = chat.messages.findIndex((m) => m.id === message.id)
     const history = chat.messages.slice(0, position)
     const asked = [...history].reverse().find((m) => m.role === 'user')?.sources ?? []
-    const priorSources = new Map(history.flatMap((row) => row.sources ?? []).map((row) => [row.id, row]))
-    const output = answerMarkdown(message.content, new Set(asked.map((row) => row.id)))
+    const priorSources = new Map(history.flatMap((row) => row.role === 'user' ? row.sources ?? [] : []).map((row) => [row.id, row]))
+    const output = plainAnswer(answerMarkdown(message.content, new Set(asked.map((row) => row.id))))
     const ids = new Set([...output.matchAll(/\[(S\d+)\]/g)].map((match) => match[1]))
-    const candidates = ids.size ? [...ids].map((id) => priorSources.get(id)) : asked
+    // Agent answers usually cite several blocks; the note goes under the first one cited.
+    const cited = message.sources ?? []
+    const candidates = cited.length ? [cited[0]] : ids.size ? [...ids].map((id) => priorSources.get(id)) : asked
     if (candidates.length > 1) throw new Error('回答涉及多个出处，不能存为单一段落的笔记。可以复制回答，或针对单一出处再提问。')
     const [source] = candidates
     if (!source || source.ref.kind === 'article') throw new Error('这轮回答没有可确认的段落出处。请先引用一个具体段落或摘录。')
@@ -522,14 +531,12 @@ export function App() {
       onBlur={commitRename} onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRename(null) }} />
   ) : null
   const chatView = (chat: Chat, docked: boolean) => (
-    <ChatView key={chat.id} chat={chat} articles={articles} scopedArticleIds={chat.projectId ? projects.find((row) => row.id === chat.projectId)?.articleIds ?? [] : undefined} project={projects.find((row) => row.id === chat.projectId)} partner={partner}
-      onSavePartner={(next) => api.savePartner(next).then(setPartner)}
-      onRemember={(text) => api.rememberProject(chat.id, text).then((updated) => setProjects((rows) => rows.map((row) => row.id === updated.id ? updated : row)))}
+    <ChatView key={chat.id} chat={chat} articles={articles} scopedArticleIds={chat.projectId ? projects.find((row) => row.id === chat.projectId)?.articleIds ?? [] : undefined}
       contextArticle={docked ? articleId : chat.articleId ?? articleId}
       model={settings!.model} tokenHubModels={tokenHubCatalog.models} configuredModels={chatModelIds.filter((id) => id === 'pi' ? settings!.model.piEnabled : id === 'tokenhub' ? secrets.tokenhub : secrets.deepseek)}
       onModelSettings={() => { setSettingsSection('model'); setSettingsOpen(true) }} draft={drafts[chat.id] ?? emptyDraft} docked={docked}
       onDraft={(draft) => setDraft(chat.id, draft)} loadIndex={loadIndex} describe={describe}
-      onSend={(text, refs, workflow, options) => send(chat.id, text, refs, workflow, options)} onStop={() => run(() => api.stop(chat.id))} onRegenerate={() => regenerate(chat.id)}
+      onSend={(text, refs, options) => send(chat.id, text, refs, options)} onSetPapers={(ids) => run(() => setChatPapers(chat.id, ids))} onStop={() => run(() => api.stop(chat.id))} onRegenerate={() => regenerate(chat.id)}
       onOpenSource={(source) => openSource(source, docked ? undefined : chat.id)} onOpenPdf={openEvidencePdf} onSaveNote={(message) => saveAnswer(message, chat)} />
   )
 
@@ -539,7 +546,7 @@ export function App() {
       {evidencePdf && <Suspense fallback={null}><PdfPreview articleId={evidencePdf.id} initialPage={evidencePdf.page} length={evidencePdf.length} onClose={() => setEvidencePdf(null)} /></Suspense>}
       {sidebar && (
         <aside className="side">
-          <div className="drag" />
+          <div className="drag"><button type="button" className="side-hide" title={`隐藏左栏（${displayCombo(settings!.shortcuts.toggleSidebar)}）`} aria-label="隐藏左栏" onClick={() => setSidebar(false)}><PanelLeft size={15} /></button></div>
           <WorkspaceSidebar active={workspace} projects={projects} onSelect={showWorkspace} onNew={() => setProjectEditor({})} onEdit={(project) => setProjectEditor({ project })} />
           <div className="workspace-context-label">{project ? '项目内容' : '文库内容'}</div>
           <nav className="tabs">
@@ -632,7 +639,7 @@ export function App() {
           <QuickBar surface="chat" settings={settings} onChange={updateSettings}
             dark={settings.appearance.theme === 'dark' || (settings.appearance.theme === 'system' && prefersDark)} />
         </div> : <div className="blank"><p>加载中…</p></div>)}
-        {view.type === 'settings' && <SettingsPage key={settingsSection} initialSection={settingsSection} settings={settings} secrets={secrets} tokenHubCatalog={tokenHubCatalog} onRefreshTokenHub={refreshTokenHub} onChange={updateSettings} onSecrets={(service) => {
+        {view.type === 'settings' && <SettingsPage key={settingsSection} initialSection={settingsSection} revision={configRevision} onConfigImported={() => { void api.settings().then(setSettings).catch(fail); void api.secrets().then(setSecrets).catch(fail); setConfigRevision((n) => n + 1) }} settings={settings} secrets={secrets} tokenHubCatalog={tokenHubCatalog} onRefreshTokenHub={refreshTokenHub} onChange={updateSettings} onSecrets={(service) => {
           void api.secrets().then((next) => {
             setSecrets(next)
             if (service === 'tokenhub') refreshTokenHub()
