@@ -3,7 +3,7 @@ export type AgentIntent = 'greeting' | 'overview' | 'question'
 export function agentIntent(text: string): AgentIntent {
   const clean = text.normalize('NFKC').trim().toLowerCase().replace(/[\s!！?？。.,，~～]+$/u, '')
   if (/^(?:hi+|hey+|hello|你好|您好|嗨|哈喽|在吗|hello margin|hi margin|thanks|thank you|谢谢|多谢)$/u.test(clean)) return 'greeting'
-  if (/^(?:请|能否|帮我|可以|麻烦|给我|能不能|请帮我)*(?:(?:详细|简单|完整|通俗地|系统地|全面地|先|整体|全面|通俗)\s*)*(?:(?:讲解|解读|介绍|总结|概述|解释|讲讲|讲一讲|读懂|分析|精读)(?:一下|一遍|下)?\s*(?:这篇|这一篇|本篇|当前这篇|当前|这份|整篇|这个)?\s*(?:文章|论文|文献)|(?:这篇|这份|当前)\s*(?:文章|论文|文献)(?:的)?(?:讲了什么|主要说了什么|讲的是什么|是做什么的))/u.test(clean) &&
+  if (/^(?:请|能否|帮我|可以|麻烦|给我|能不能|请帮我)*(?:(?:详细|简单|完整|通俗地|系统地|全面地|先|整体|全面|通俗)\s*)*(?:(?:讲解|解读|介绍|总结|概述|解释|讲讲|讲一讲|讲|读懂|分析|精读)(?:一下|一遍|下)?\s*(?:这篇|这一篇|本篇|当前这篇|当前|这份|整篇|这个)?\s*(?:文章|论文|文献)|(?:这篇|这份|当前)\s*(?:文章|论文|文献)(?:的)?(?:讲了什么|主要说了什么|讲的是什么|是做什么的))/u.test(clean) &&
       !/(?:的|里(?:的)?|中(?:的)?|里边的)\s*(?:图|表|公式|算法|实验|参数|结果|方法|数据集|一节|一段|术语|指标|消融|基线|证明|条件)/u.test(clean)) return 'overview'
   if (/^(?:(?:please|can you|could you)\s+)?(?:walk me through|explain|summari[sz]e|give me an overview of|what is)\s+(?:this|the|current)\s+(?:paper|article)(?:\s+(?:about|in plain (?:language|english)|in detail|please))?$/u.test(clean)) return 'overview'
   return 'question'
