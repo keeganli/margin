@@ -469,7 +469,7 @@ export function App() {
     ? <button className="trans-badge running" title="停止翻译" onClick={() => run(() => api.cancelTranslation(active.id))}><Pause size={13} />翻译中 {ts.done}/{ts.total}</button>
     : ts?.status === 'done' ? <span className="trans-badge done" title={`已译为${ts.target}`}><Languages size={13} />已翻译</span>
     : <button className={`trans-badge${ts?.status === 'failed' ? ' failed' : ''}`} title={ts?.detail ?? (secrets.translate ? '开始翻译' : '请先在设置 → 翻译中填写 API Key')}
-        onClick={() => secrets.translate ? startTranslation(active.id) : setSettingsOpen(true)}><Play size={13} />{ts ? `继续翻译 ${ts.done}/${ts.total}` : '翻译'}</button>
+        onClick={() => secrets.translate ? startTranslation(active.id) : setSettingsOpen(true)}><Play size={13} />{ts?.status === 'failed' ? `重试未完成段落 ${ts.done}/${ts.total}` : ts ? `继续翻译 ${ts.done}/${ts.total}` : '翻译'}</button>
   const renameInput = (kind: Rename['kind'], id: string) => rename?.kind === kind && rename.id === id ? (
     <input className="rename" autoFocus value={rename.value} onChange={(e) => setRename({ ...rename, value: e.target.value })}
       onBlur={commitRename} onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRename(null) }} />
@@ -561,6 +561,7 @@ export function App() {
           </form>
         )}
         {error && <div className="error" role="alert"><span>{error}</span><button onClick={() => setError('')}><X size={13} /></button></div>}
+        {ts?.status === 'failed' && ts.detail && <div className="parsed-note" role="status"><span>翻译未完成：{ts.detail}</span></div>}
         {view.type === 'home' && (
           <div className="blank"><NotebookPen size={28} /><p>从文库选择文章，或导入 PDF / 链接。</p>
             <p className="hint">{secrets.mineru ? `${displayCombo(settings.shortcuts.palette)} 打开命令栏` : '导入前请先在设置 → 解析中填写 MinerU API Key。'}</p></div>
