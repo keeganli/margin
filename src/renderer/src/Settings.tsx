@@ -13,7 +13,9 @@ const sections: [Section, string, typeof Palette][] = [
   ['network', '网络', Network], ['data', '数据', Database], ['shortcuts', '快捷键', Keyboard], ['manual', '用户手册', BookOpen], ['releases', '更新日志', ClipboardList],
 ]
 const accents = ['#8b7cf6', '#4f8cf7', '#2fa37a', '#e0913a', '#e0556b', '#7a7d86']
-type Props = { initialSection?: Section; settings: Prefs; secrets: Secrets; tokenHubCatalog: TokenHubCatalog; onRefreshTokenHub: () => void; onChange: (settings: Prefs) => void; onSecrets: (service: keyof Secrets) => void; onError: (message: string) => void }
+type Props = { initialSection?: Section; settings: Prefs; secrets: Secrets; tokenHubCatalog: TokenHubCatalog; onRefreshTokenHub: () => void; onChange: (settings: Prefs) => void; onSecrets: (service: keyof Secrets) => void; onError: (message: string) => void
+  /** Changes whenever a config file was imported, so fields that copy settings re-read them. */
+  revision: number; onConfigImported: () => void }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return <div className="set-row"><div className="set-label">{label}{hint && <small>{hint}</small>}</div><div className="set-control">{children}</div></div>
@@ -60,7 +62,7 @@ function ShortcutField({ action, value, onChange }: { action: ShortcutAction; va
   )
 }
 
-export function SettingsPage({ initialSection = 'appearance', settings, secrets, tokenHubCatalog, onRefreshTokenHub, onChange, onSecrets, onError }: Props) {
+export function SettingsPage({ initialSection = 'appearance', settings, secrets, tokenHubCatalog, onRefreshTokenHub, onChange, onSecrets, onError, revision, onConfigImported }: Props) {
   const [section, setSection] = useState<Section>(initialSection)
   const [status, setStatus] = useState<Record<string, string>>({})
   const [dataPath, setDataPath] = useState('')
@@ -75,6 +77,14 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
   const [transUrl, setTransUrl] = useState(settings.translation.baseUrl)
   const [transModel, setTransModel] = useState(settings.translation.model)
   useEffect(() => { void api.dataPath().then(setDataPath); void api.piAgentPath().then(setPiDir) }, [])
+  useEffect(() => {
+    if (!revision) return
+    setProxy(settings.network.proxy); setBaseUrl(settings.model.baseUrl); setTokenHubModel(settings.model.tokenHubModel)
+    setModelProvider(settings.model.backend); setPiModel(settings.model.piModel)
+    setTransUrl(settings.translation.baseUrl); setTransModel(settings.translation.model)
+    // Only re-read when a config file changed settings; the other fields are the user's live edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision])
   const update = <K extends keyof Prefs>(key: K, patch: Partial<Prefs[K]>) => {
     const current = latestSettings.current
     const next = { ...current, [key]: { ...current[key], ...patch } }
@@ -162,7 +172,8 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
           <Row label="思考模式" hint="先推理再回答，较慢但更准确"><Toggle value={m.thinking} onChange={(thinking) => update('model', { thinking })} /></Row>
           {m.thinking && <Row label="思考强度"><Segmented value={m.effort} onChange={(effort) => update('model', { effort })} options={[['low', '低'], ['high', '高'], ['max', '最高']]} /></Row>}
           </>}
-          <Row label="整篇引用上限" hint="超过时只发送目录和摘要"><Slider value={m.fullTextLimit / 1000} min={20} max={2000} step={20} unit=" k 字符" onChange={(v) => update('model', { fullTextLimit: v * 1000 })} /></Row>
+          <Row label="上下文窗口" hint="决定能整篇放进对话的论文数量"><Segmented<Prefs['model']['contextWindow']> value={m.contextWindow} onChange={(contextWindow) => update('model', { contextWindow })} options={[[262144, '256K'], [1048576, '1M']]} /></Row>
+          <Row label="整篇引用上限" hint="用 @ 手动引用整篇文章时，超过则只发送目录和摘要"><Slider value={m.fullTextLimit / 1000} min={20} max={2000} step={20} unit=" k 字符" onChange={(v) => update('model', { fullTextLimit: v * 1000 })} /></Row>
           <Row label="连接测试"><button disabled={!canTestModel || status[modelTestKey] === '测试中…'} onClick={() => test(modelTestKey, async () => {
             const result = await api.testModel(modelProvider, testValue)
             if (modelProvider === 'pi' && !latestSettings.current.model.piEnabled) update('model', { piEnabled: true })
@@ -208,6 +219,15 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
           <Row label="存储位置" hint="文章、解析结果、笔记与对话"><code className="path">{dataPath}</code><button onClick={() => api.revealData().catch((e) => onError(errorText(e)))}><FolderOpen size={14} />{mac ? '在 Finder 中打开' : '在文件管理器中打开'}</button></Row>
           <Row label="导出全部笔记" hint="按文章分组的 Markdown"><button onClick={() => api.exportAllNotes().catch((e) => onError(errorText(e)))}>导出…</button></Row>
           <Row label="清理缓存" hint="清除网络与图片缓存，不影响文章和笔记"><button onClick={() => api.clearCache().then(() => setStatus((s) => ({ ...s, cache: '✓ 已清理' }))).catch((e) => onError(errorText(e)))}>清理</button><span className="status">{status.cache}</span></Row>
+          <Row label="配置文件" hint="用一个 JSON 文件设置所有 API Key、地址和模型。文件中的密钥是明文，导入后请删除该文件。">
+            <button onClick={() => api.importConfig().then((result) => {
+              if (!result) return
+              onConfigImported()
+              setStatus((s) => ({ ...s, config: `✓ 已从 ${result.file} 导入${result.applied.length ? `：${result.applied.join('、')}` : ''}。${result.warnings.length ? ` 未采用：${result.warnings.join('；')}` : ''} 请删除该文件。` }))
+            }).catch((e) => onError(errorText(e)))}>导入…</button>
+            <button onClick={() => api.exportConfig().then((saved) => { if (saved) setStatus((s) => ({ ...s, config: '✓ 已导出模板，密钥留空。' })) }).catch((e) => onError(errorText(e)))}>导出模板…</button>
+            <span className="status">{status.config}</span>
+          </Row>
         </>}
 
         {section === 'manual' && <Manual />}

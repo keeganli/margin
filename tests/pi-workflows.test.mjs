@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { piStream } from '../src/main/pi.ts'
-import { Chats, modelMessages } from '../src/main/chats.ts'
+import { Chats } from '../src/main/chats.ts'
 import { answerMarkdown, streamingText, unpackAnswer } from '../src/shared/workflows.ts'
 
 const config = { piModel: 'openai-codex/test' }
@@ -68,19 +68,21 @@ test('structured cards validate section and inline sources, preserve markdown an
   assert.equal(streamingText(text.slice(0, -4)), 'Summary.')
 })
 
-test('project chat and workflow persist; compare needs two papers and instructions apply only to the active turn', async (t) => {
+test('project chats persist their paper and keep paper aliases stable when the paper changes', async (t) => {
   const { root } = await fixture(t)
   const chats = new Chats(join(root, 'chats'))
-  const ref = { kind: 'article', articleId: 'a'.repeat(64) }, ref2 = { ...ref, articleId: 'b'.repeat(64) }
+  const a = 'a'.repeat(64), b = 'b'.repeat(64)
   const resolve = () => ({ label: 'Test paper', text: 'Source' })
   const projectId = '4'.repeat(36)
-  const chat = chats.create({ projectId }, resolve)
-  assert.throws(() => chats.addTurn(chat.id, 'Compare', [ref], resolve, 'compare'), /至少引用两篇/)
-  const { replyId } = chats.addTurn(chat.id, 'Compare', [ref, ref2], resolve, 'compare')
+  const chat = chats.create({ projectId, paperIds: [a] }, resolve)
+  assert.deepEqual(chat.paperSlots, [a])
+  chats.setPapers(chat.id, [b])
+  chats.addTurn(chat.id, 'Explain', [], resolve, { modelId: 'tokenhub', tokenHubModel: 'glm-5.4' })
   const reopened = new Chats(join(root, 'chats')).get(chat.id)
   assert.equal(reopened.projectId, projectId)
-  const history = reopened.messages.filter((m) => m.id !== replyId)
-  assert.match(modelMessages(history, resolve)[0].content, /margin-card/)
-  history.push({ role: 'user', content: 'follow up' })
-  assert.doesNotMatch(modelMessages(history, resolve)[0].content, /margin-card/)
+  assert.deepEqual(reopened.paperIds, [b])
+  assert.deepEqual(reopened.paperSlots, [a, b])
+  assert.equal(reopened.messages[0].options.tokenHubModel, 'glm-5.4')
+  assert.equal(reopened.messages[1].error, '应用关闭时回答被中断。')
+  assert.throws(() => chats.setPapers(chat.id, ['../x']), /论文无效/)
 })
