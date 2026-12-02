@@ -30,6 +30,12 @@ Mac 构建 DMG 需要 macOS 工具链。Windows NSIS 目标可由本项目锁定
 npm run dist -- -c.electronDist=/absolute/path/to/verified-zips
 ```
 
+## 发布前核对
+
+- 核对 `package.json`、安装包内显示的版本与计划发布的 GitHub 标签一致。
+- 更新 `src/shared/release-notes.ts`：仅记录实际交付内容，按版本倒序，区分新增、改进与维护。候选包未发布时保留 `publishedOn: null`；准备发布时填真实发布日期并核对 GitHub Release 的日期和试装／正式状态。
+- macOS 和 Windows 断网检查「设置 → 更新日志」，确认版本、排序、分类与发布说明一致。
+
 ## 试装与验证
 
 如果双击后立刻退出，但同时正在运行旧版 `npm run dev`，先停止旧开发进程，再从「应用程序」启动 Margin。0.2.1 及更早的开发版会占用安装版的单实例锁；0.2.2 的开发版与安装版使用独立数据目录。安装版的数据位置不变。
