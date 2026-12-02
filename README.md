@@ -33,9 +33,9 @@
   <tr>
     <td width="45%" valign="middle">
       <h3>让 Agent 回到原文</h3>
-      选中一段提问，或直接说「讲解文章」。可以追问方法、公式和实验结果；回答中的引用可以点回论文，不用来回找证据。可接入腾讯云 TokenHub、DeepSeek 或本机 Pi，在聊天里直接切换已配置模型。
+      在输入框下方选一篇论文，直接问公式、方法或实验结果。Agent 会自己查目录、搜索、读原文，每一步读了什么都会显示；回答里的小数字可点回原文或 PDF 页。可接入腾讯云 TokenHub、DeepSeek 或本机 Pi，在输入框下方切换模型和思考强度。
     </td>
-    <td width="55%" valign="middle"><a href="assets/readme/readme-agent.webp"><img src="assets/readme/readme-agent.webp" alt="Margin 研究搭档对话" width="100%" /></a></td>
+    <td width="55%" valign="middle"><a href="assets/readme/readme-agent.webp"><img src="assets/readme/readme-agent.webp" alt="Margin 研究搭档读取原文并标注出处" width="100%" /></a></td>
   </tr>
 </table>
 
