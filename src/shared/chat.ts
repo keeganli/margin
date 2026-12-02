@@ -9,7 +9,7 @@ export type Reference =
   | { kind: 'note'; articleId: string; noteId: string }
 
 /** A reference as resolved at send time: label shown in the UI, `[S1]` id used in citations. */
-export type Source = { id: string; ref: Reference; label: string; truncated?: boolean }
+export type Source = { id: string; ref: Reference; label: string; truncated?: boolean; location?: string }
 
 export type ChatMessage = {
   id: string

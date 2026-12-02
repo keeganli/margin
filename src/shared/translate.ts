@@ -1,4 +1,11 @@
 import type { Block } from './blocks'
+import type { TranslationState } from './articles'
+
+/** Keep incomplete work below 100%, even when only one block is missing. */
+export function translationPercent({ status, done, total }: TranslationState): number {
+  if (status === 'done') return 100
+  return total > 0 ? Math.max(0, Math.min(99, Math.floor((done / total) * 100))) : 0
+}
 
 /**
  * Pure helpers for article translation: what to translate per block, protecting formulas with
@@ -54,16 +61,52 @@ export function unmask(text: string, math: string[]): string | null {
   return text.replace(placeholder, (_all, i: string) => math[Number(i)])
 }
 
-/** Groups units into requests of at most `maxChars` source characters. */
-export function batches(items: Unit[], maxChars: number): Unit[][] {
-  const out: Unit[][] = []
-  let current: Unit[] = [], size = 0
-  for (const item of items) {
-    if (current.length && size + item.source.length > maxChars) { out.push(current); current = []; size = 0 }
-    current.push(item); size += item.source.length
+// Estimates, not the provider tokenizer. Chat framing, output expansion and unusual text need headroom.
+export const translationBudget = { input: 3300, output: 3000, maxOutput: 4096 }
+export const estimatedTokens = (text: string): number => (text.match(/[A-Za-z]+|[0-9]+|[ \t]+|[^]/gu) ?? []).reduce((total, part) => total + (
+  /^[A-Za-z]+$/.test(part) ? Math.ceil(part.length / 3) : /^[0-9 \t]+$/.test(part) ? Math.ceil(part.length / 3) : part.charCodeAt(0) < 128 ? 1 : 2
+), 0)
+const estimatedOutput = (text: string) => Math.max(Math.ceil(estimatedTokens(text) * 1.25), Math.ceil(text.length * .55))
+export type TranslationPart = { unit: Unit; index: number; text: string; prefix: string }
+export function planTranslation(items: Unit[], target: string) {
+  const overhead = estimatedTokens(prompt(['', ''], target)) + 32
+  const joinCost = estimatedTokens(`\n\n${separator}\n\n`)
+  const fitsPart = (text: string) => estimatedTokens(text) + overhead <= translationBudget.input && estimatedOutput(text) <= translationBudget.output
+  const rows = items.map((unit) => {
+    const { text, math } = mask(unit.source)
+    if (fitsPart(text)) return { unit, math, parts: [{ unit, index: 0, text, prefix: '' }] }
+    // Break at whitespace when possible, and never split a formula placeholder or a Unicode code point.
+    const pieces = text.match(/\{\{M\d+\}\}|\s+|[A-Za-z0-9]{1,64}|[^]/gu) ?? []
+    const parts: TranslationPart[] = []
+    let body = '', prefix = ''
+    for (const piece of pieces) {
+      if (body && !fitsPart(body + piece)) {
+        const trailing = body.match(/\s+$/)?.[0] ?? ''
+        parts.push({ unit, index: parts.length, text: body.trimEnd(), prefix })
+        body = ''; prefix = trailing
+      }
+      if (!body && !piece.trim()) prefix += piece
+      else body += piece
+    }
+    if (body) parts.push({ unit, index: parts.length, text: body, prefix })
+    return { unit, math, parts }
+  })
+  const batches: TranslationPart[][] = []
+  let batch: TranslationPart[] = [], input = overhead, output = 0
+  for (const { parts } of rows) for (const part of parts) {
+    const cost = estimatedTokens(part.text) + joinCost, result = estimatedOutput(part.text) + joinCost
+    if (batch.length && (input + cost > translationBudget.input || output + result > translationBudget.output)) {
+      batches.push(batch); batch = []; input = overhead; output = 0
+    }
+    batch.push(part); input += cost; output += result
   }
-  if (current.length) out.push(current)
-  return out
+  if (batch.length) batches.push(batch)
+  return { rows, batches }
+}
+
+export function partMatches(source: string, translation: string): boolean {
+  const placeholders = (text: string) => [...text.matchAll(placeholder)].map((match) => match[1]).sort().join(',')
+  return Boolean(translation.trim()) && (source.includes(separator) || !translation.includes(separator)) && placeholders(source) === placeholders(translation)
 }
 
 /** Prompt following the Hy-MT3 README templates (default and delimiter-preserving variants). */

@@ -83,7 +83,7 @@ function itemsFromContentList(list: ContentItem[]): Item[] {
   const items: Item[] = []
   for (const item of list) {
     if (!item || typeof item.type !== 'string' || skipped.has(item.type)) continue
-    const page = typeof item.page_idx === 'number' ? item.page_idx : undefined
+    const page = typeof item.page_idx === 'number' && Number.isSafeInteger(item.page_idx + 1) && item.page_idx >= 0 ? item.page_idx : undefined
     const text = field(item, 'text')
     switch (item.type) {
       case 'text': {
@@ -278,6 +278,11 @@ export function remapBlock(oldText: string | undefined, blocks: Block[]): Block 
     if (hit) return hit.block
   }
   return candidates.find((c) => c.text.length >= 20 && old.includes(c.text.slice(0, 50)))?.block
+}
+
+export function pdfPage(block?: Block): number | undefined {
+  const page = block?.page
+  return typeof page === 'number' && page >= 0 && Number.isSafeInteger(page + 1) ? page + 1 : undefined
 }
 
 /** Text of a block for export and as model context. */

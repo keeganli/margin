@@ -1,21 +1,24 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Baseline, Bold, ChevronDown, ChevronUp, Copy, Eraser, Highlighter, MessageSquarePlus, MessageSquareText, Quote, Underline, X } from 'lucide-react'
-import { markColors, type ArticleContent, type ArticleNote, type MarkColor, type MarkKind, type Mark, type Translations } from '../../shared/articles'
-import { blockSource, type Block } from '../../shared/blocks'
+import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Baseline, Bold, ChevronDown, ChevronUp, Copy, Eraser, FileText, Highlighter, Link, MessageSquarePlus, MessageSquareText, Quote, Underline, X } from 'lucide-react'
+import { markColors, type Article, type ArticleContent, type ArticleNote, type MarkColor, type MarkKind, type Mark, type Translations } from '../../shared/articles'
+import { blockSource, pdfPage, type Block } from '../../shared/blocks'
 import type { Reference } from '../../shared/chat'
 import type { TranslationView } from '../../shared/settings'
 import { units } from '../../shared/translate'
 import { api, errorText } from './api'
 import { BlockView } from './Block'
 import { Lightbox, type Gallery } from './Lightbox'
+import { useReadingPosition } from './useReadingPosition'
+import type { ReadingAnchor, ReadingPosition } from '../../shared/reading-position'
 
 type Pending = { block: string; start: number; end: number; text: string; x: number; y: number; markable: boolean }
 type Menu = { x: number; y: number; selection: Pending | null; block: string | null }
-export type ReaderHandle = { find(): void; scrollTo(blockId: string): void }
+export type ReaderHandle = { find(): void; position(): ReadingAnchor | undefined; restore(anchor: ReadingAnchor): void; scrollTo(blockId: string): boolean }
 type Props = {
   articleId: string
-  initialScroll?: number
-  onScrollPosition?: (offset: number) => void
+  article: Article
+  initialScroll?: ReadingPosition
+  onScrollPosition?: (anchor: ReadingAnchor) => void
   content: ArticleContent
   blocks: Block[]
   notesCollapsed: boolean
@@ -39,13 +42,30 @@ const sameText = (block: Block, translation?: string) => Boolean(translation) &&
   translation!.replace(/\s+/g, ' ').trim() === (block.kind === 'heading' ? block.text : block.kind === 'figure' || block.kind === 'table' ? block.caption ?? '' : block.md).replace(/\s+/g, ' ').trim()
 const colorNames: Record<MarkColor, string> = { yellow: '黄', green: '绿', blue: '蓝', pink: '粉', purple: '紫', red: '红' }
 const highlights = typeof CSS !== 'undefined' && 'highlights' in CSS ? CSS.highlights : null
+const PdfPreview = lazy(() => import('./PdfPreview'))
 
-export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleId, initialScroll, onScrollPosition, content, blocks, notesCollapsed, translations, view, translating, onChange, onQuote, onContinue, onError }, ref) {
+export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleId, article, initialScroll, onScrollPosition, content, blocks, notesCollapsed, translations, view, translating, onChange, onQuote, onContinue, onError }, ref) {
   const scroller = useRef<HTMLDivElement>(null)
-  const savedScroll = useRef(initialScroll)
-  useLayoutEffect(() => {
-    if (scroller.current && Number.isFinite(savedScroll.current) && savedScroll.current! > 0) scroller.current.scrollTop = savedScroll.current!
-  }, [])
+  const [activeBlock, setActiveBlock] = useState<string | null>(null)
+  const reading = useReadingPosition(scroller, initialScroll, (anchor) => { setActiveBlock(anchor.blockId); onScrollPosition?.(anchor) })
+  useLayoutEffect(() => { reading.reflow() }, [blocks, view, translations, notesCollapsed])
+  const [pdf, setPdf] = useState<{ page: number; length: number } | null>(null)
+  const [sourceBusy, setSourceBusy] = useState(false)
+  const [sourceCopied, setSourceCopied] = useState(false)
+  const ids = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
+  const pageAt = (block?: Block) => article.format === 'html' ? undefined : pdfPage(block)
+  const currentPage = pageAt(activeBlock ? ids.get(activeBlock) : blocks[0])
+  const openOriginal = async (page?: number) => {
+    setSourceBusy(true)
+    try {
+      const source = await api.originalSource(articleId)
+      if (source.kind === 'url') { await api.copyOriginalUrl(articleId); setSourceCopied(true) }
+      else if (source.kind === 'missing') onError('找不到原始 PDF 的本地副本。')
+      else if (page === undefined) onError('这一段没有可靠的 PDF 页码，未猜测页数。')
+      else setPdf({ page, length: source.length })
+    } catch (error) { onError(errorText(error)) }
+    finally { setSourceBusy(false) }
+  }
   const [pending, setPending] = useState<Pending | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [lastColor, setLastColor] = useState<{ highlight: MarkColor; text: MarkColor }>({ highlight: 'yellow', text: 'red' })
@@ -87,18 +107,21 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
       translation: view === 'original' ? undefined : figure.closest('.block')?.querySelector(':scope > .trans')?.textContent ?? undefined,
     })
   }
-  const notesBy = useMemo(() => groupBy(content.notes), [content.notes])
+  const notesBy = useMemo(() => groupBy(content.notes.filter((note) => !note.uncertain)), [content.notes])
+  const unplaced = content.notes.filter((note) => note.uncertain || !ids.has(note.block))
 
-  const scrollTo = useCallback((blockId: string) => {
-    const element = document.getElementById(blockId)
-    if (!element) return
-    element.scrollIntoView({ behavior: document.documentElement.dataset.motion === 'reduce' ? 'auto' : 'smooth', block: 'start' })
+  const scrollTo = (blockId: string) => {
+    const root = scroller.current
+    const element = root && reading.elementFor(root, blockId)
+    if (!element) return false
+    reading.restore({ blockId, offset: 0, ratio: 0 }, true)
     element.classList.remove('flash'); void element.offsetWidth; element.classList.add('flash')
-  }, [])
+    return true
+  }
   useImperativeHandle(ref, () => ({
     find: () => { setFind((f) => f ?? { query: window.getSelection()?.toString().trim().slice(0, 100) ?? '', index: 0, count: 0 }); setTimeout(() => findInput.current?.select()) },
-    scrollTo,
-  }), [scrollTo])
+    scrollTo, position: reading.capture, restore: reading.restore,
+  }))
   useEffect(() => { setPending(null); setMenu(null); setCompose(null); setFind(null) }, [articleId])
 
   // In-article search with the CSS Custom Highlight API: no DOM changes, so marks and selection offsets stay intact.
@@ -210,6 +233,16 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
 
   return (
     <div className="reader">
+      <div className="reader-source">
+        {article.source === 'url' ? <>
+          {currentPage !== undefined && <span>原 PDF 第 {currentPage} 页（文件页序）</span>}
+          <button disabled={sourceBusy} onClick={() => void openOriginal()}><Link size={13} />复制来源链接</button>
+          {sourceCopied && <span role="status">已复制</span>}
+        </> : <>
+          <button disabled={sourceBusy} onClick={() => void openOriginal(currentPage)}><FileText size={13} />{currentPage === undefined ? '原 PDF · 无可靠页码' : `原 PDF 第 ${currentPage} 页`}</button>
+          {currentPage !== undefined && <span>文件页序</span>}
+        </>}
+      </div>
       {damagedBlock && <div className="parsed-note" role="status"><span>解析原文含替代字符「�」，公式或符号请对照原 PDF。</span><button onClick={() => scrollTo(damagedBlock.id)}>定位首处</button></div>}
       {find && (
         <div className="findbar" role="search">
@@ -221,7 +254,7 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
           <button title="关闭 (Esc)" onClick={() => setFind(null)}><X size={14} /></button>
         </div>
       )}
-      <div className="reading" ref={scroller} onMouseUp={() => setTimeout(onSelect)} onKeyUp={onSelect} onClick={onClick} onContextMenu={onContextMenu} onScroll={(event) => { onScrollPosition?.(event.currentTarget.scrollTop); if (pending) setPending(null); if (menu) setMenu(null) }}>
+      <div className="reading" ref={scroller} onMouseUp={() => setTimeout(onSelect)} onKeyUp={onSelect} onClick={onClick} onContextMenu={onContextMenu} onScroll={() => { reading.scroll(); if (pending) setPending(null); if (menu) setMenu(null) }}>
         <article className={`view-${view}`}>{blocks.map((b) => (
           <BlockView key={b.id} block={b} articleId={articleId} assets={content.assets}
             marks={marksBy.get(b.id) ?? emptyMarks} notes={notesBy.get(b.id) ?? emptyNotes}
@@ -229,7 +262,19 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
             translation={sameText(b, translations[b.id]) ? undefined : translations[b.id]} view={view} pending={translating && translatable.has(b.id) && !translations[b.id]}
             onCompose={setCompose} onSave={save} onDelete={remove} onExplain={explain} onContinue={onContinue} />))}
         </article>
+        {unplaced.length > 0 && <section className="unplaced-notes" aria-label="未定位笔记">
+          <h3>未能确认原文位置的笔记</h3>
+          {unplaced.map((note) => <div className="note" key={note.id}>
+            {note.evidence?.excerpt && <details><summary>查看保存的摘录</summary><blockquote>{note.evidence.excerpt}</blockquote></details>}
+            {note.body && <p>{note.body}</p>}
+            {note.answer && <div className="answer"><strong>AI 回答</strong><p>{note.answer}</p></div>}
+            <button onClick={() => remove(note)}>删除笔记</button>
+          </div>)}
+        </section>}
       </div>
+      {pdf && <Suspense fallback={<div className="toast" role="status">正在加载 PDF 预览…</div>}>
+        <PdfPreview articleId={articleId} initialPage={pdf.page} length={pdf.length} onClose={() => setPdf(null)} />
+      </Suspense>}
       {gallery && <Lightbox gallery={gallery} onClose={() => setGallery(null)} />}
       {pending && !menu && (
         <div className="float" style={{ left: pending.x, top: pending.y }} onMouseDown={(e) => e.preventDefault()}>
@@ -270,6 +315,11 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
             <hr />
             <button role="menuitem" onClick={() => { void navigator.clipboard.writeText(blockText(menu.block!)); done() }}><Copy size={14} />复制这一段</button>
           </> : <p className="empty">选中文字后右键可加粗、划线、高亮</p>}
+          {menu.block && (article.url || pageAt(ids.get(menu.block)) !== undefined) && <>
+            <hr /><button role="menuitem" disabled={sourceBusy} onClick={() => { setMenu(null); void openOriginal(pageAt(ids.get(menu.block!))) }}>
+              <FileText size={14} />{article.url ? '复制来源链接' : `原 PDF 第 ${pageAt(ids.get(menu.block))} 页`}
+            </button>
+          </>}
         </div>
       )}
     </div>
