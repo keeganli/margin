@@ -10,6 +10,15 @@ type ReleaseNote = {
 /** Bundled, offline history. An undated entry is shown only for that installed version. */
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    version: '0.2.7', publishedOn: '2026-12-02', channel: '试装版',
+    features: [
+      '预置「Margin 研究搭档」。论文范围随对话保留，换模型仍能继续同一场讨论。',
+      '授权后，短文可整篇阅读，长文优先由本地选出节选后直接回答，需要时再补读。选段可附同节相邻原文，阅读记录可定位原文或 PDF 页。',
+      '可保存个人讲解偏好与用户确认的项目背景。项目背景仅在当前项目复用，可编辑或删除。',
+    ],
+    fixes: ['未授权整篇阅读时，结构和公式问题也会带上相关方法正文；章节标题不再算作正文证据。仅手动引用不扩大范围，历史回答和项目背景不当作论文证据。'],
+  },
+  {
     version: '0.2.6', publishedOn: '2026-12-02', channel: '试装版',
     features: [
       '聊天输入框底部居中，文字独占一行并随内容增高；可直接切换已配置的模型。',

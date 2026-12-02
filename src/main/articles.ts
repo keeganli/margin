@@ -221,6 +221,17 @@ export class Articles {
     this.patch(id, { marks }); return marks
   }
 
+  readingDocument(id: string) {
+    const entry = this.ready(id)
+    const { blocks, stored } = this.load(id)
+    const pages = new Set(blocks.flatMap((block) => block.page === undefined ? [] : [block.page]))
+    const lastPage = [...pages].reduce((max, page) => Math.max(max, page), -1)
+    const missingPages: number[] = []
+    for (let i = 0; i < lastPage && missingPages.length < 100; i++) if (!pages.has(i)) missingPages.push(i + 1)
+    const missingAssets = blocks.filter((block) => block.kind === 'figure' && (!block.panels?.length || block.panels.some((panel) => !Object.hasOwn(stored.assets, panel.src)))).length
+    return { blocks, revision: entry.contentRevision ?? createHash('sha256').update(stored.markdown).digest('hex'), missingPages, missingAssets, pagesKnown: pages.size > 0 }
+  }
+
   /** Text for a chat reference. Long articles fall back to outline + abstract. */
   resolve(ref: Reference, fullTextLimit: number): Resolved {
     const row = this.entries.find((entry) => entry.id === ref.articleId)

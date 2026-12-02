@@ -286,7 +286,7 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
             <span className="sep" />
           </>}
           <button title="在这一段写笔记" onClick={() => { setCompose(pending.block); done() }}><MessageSquareText size={14} /></button>
-          <button title="引用到对话" onClick={() => quote(pending, false)}><Quote size={14} /></button>
+          <button title="引用到对话（附同节相邻原文）" onClick={() => quote(pending, false)}><Quote size={14} /></button>
           <button title="问 Agent" onClick={() => quote(pending, true)}><MessageSquarePlus size={14} /></button>
         </div>
       )}
@@ -310,8 +310,8 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
             <button role="menuitem" onClick={() => quote(menu.selection!, true)}><MessageSquarePlus size={14} />问 Agent</button>
           </> : menu.block ? <>
             <button role="menuitem" onClick={() => { setCompose(menu.block); done() }}><MessageSquareText size={14} />在这一段写笔记</button>
-            <button role="menuitem" onClick={() => { onQuote({ kind: 'block', articleId, blockId: menu.block! }, false); done() }}><Quote size={14} />引用这一段到对话</button>
-            <button role="menuitem" onClick={() => { onQuote({ kind: 'block', articleId, blockId: menu.block! }, true); done() }}><MessageSquarePlus size={14} />就这一段问 Agent</button>
+            <button role="menuitem" onClick={() => { onQuote({ kind: 'block', articleId, blockId: menu.block! }, false); done() }}><Quote size={14} />引用这一段及同节上下文</button>
+            <button role="menuitem" onClick={() => { onQuote({ kind: 'block', articleId, blockId: menu.block! }, true); done() }}><MessageSquarePlus size={14} />带同节上下文提问</button>
             <hr />
             <button role="menuitem" onClick={() => { void navigator.clipboard.writeText(blockText(menu.block!)); done() }}><Copy size={14} />复制这一段</button>
           </> : <p className="empty">选中文字后右键可加粗、划线、高亮</p>}

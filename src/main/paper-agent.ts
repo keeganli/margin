@@ -12,7 +12,7 @@ function terms(query: string): string[] {
 export function relevantBlocks(articleId: string, blocks: Block[], query: string, refs: Reference[]): Reference[] {
   const words = terms(query)
   const intents: [RegExp, RegExp][] = [
-    [/方法|设计|原理|机制|methods?|design/i, /method|approach|design|architecture|方法|原理|设计/i],
+    [/方法|设计|原理|机制|模型\s*结构|架构|methods?|design|architecture/i, /method|approach|design|architecture|方法|原理|设计|模型结构|架构/i],
     [/结果|证据|实验|表现|消融|对照|results?|evidence|ablation/i, /result|experiment|evaluation|ablation|finding|结果|实验|对照|消融/i],
     [/复现|样本|参数|数据|reproduc|parameters?|dataset/i, /method|data|implementation|materials|setup|实验设置|材料|方法|数据/i],
     [/局限|限制|偏差|limitations?|bias/i, /discussion|limitation|validity|讨论|局限|限制/i],
@@ -20,10 +20,15 @@ export function relevantBlocks(articleId: string, blocks: Block[], query: string
   const active = intents.filter(([cue]) => cue.test(query)).map(([, heading]) => heading)
   if (!words.length && !active.length) return []
   const picked = new Set(refs.flatMap((ref) => ref.articleId === articleId && (ref.kind === 'block' || ref.kind === 'quote') ? [ref.blockId] : []))
-  let section = ''
+  const sections: { depth: number; title: string }[] = []
   const ranked: { id: string; score: number }[] = []
   for (const block of blocks) {
-    if (block.kind === 'heading') section = block.text.toLowerCase()
+    if (block.kind === 'heading') {
+      const depth = block.depth ?? 1
+      while (sections.length && sections.at(-1)!.depth >= depth) sections.pop()
+      sections.push({ depth, title: block.text.toLowerCase() })
+    }
+    const section = sections.map((row) => row.title).join(' ')
     if (block.meta || ['refs', 'heading', 'footnote'].includes(block.kind) || picked.has(block.id)) continue
     const raw = blockSource(block)
     if (raw.length > 3600) continue
