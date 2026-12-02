@@ -19,8 +19,8 @@ import type { Workflow } from '../shared/workflows'
 import type { ProjectInput } from '../shared/projects'
 import { Translator } from './translator'
 import type { Mark, Secrets } from '../shared/articles'
-import { maxRefs, sameRef, validReference, type Chat, type ChatEvent, type ChatInput, type Reference } from '../shared/chat'
-import { chatModelLabel as modelLabel, validPiModel, type Settings } from '../shared/settings'
+import { maxRefs, sameRef, validReference, type Chat, type ChatEvent, type ChatInput, type ChatMessage, type Reference } from '../shared/chat'
+import { chatModelLabel as modelLabel, tokenHubModelPattern, validBaseUrl, validPiModel, type Settings } from '../shared/settings'
 
 // Set the data path before requesting the singleton lock. Never migrate packaged user data into dev.
 const appName = app.isPackaged ? 'Margin' : 'Margin Dev'
@@ -126,12 +126,20 @@ else {
       if (intent === 'paper-access') return paperAccessInstruction
       return paperId && !hasSources ? '本轮已选中论文，但没有找到与问题匹配的原文段落。不要说未选择论文，也不要假装已经读过正文。可以提供一般解释，并明确区分它与未经原文核实的论文结论。' : ''
     }
+    const turnMessages = (messages: ChatMessage[], intent: AgentIntent, resolve: ReturnType<typeof turnResolver>, paperId?: string) => {
+      const hasSelectedEvidence = Boolean(paperId && messages.at(-1)?.sources?.some((source) => {
+        if (source.ref.articleId !== paperId) return false
+        const current = resolve(source.ref)
+        return Boolean(current.location && current.text.trim() && (source.location ? source.location === current.location : !current.reparsed))
+      }))
+      return modelMessages(messages, resolve, instructionFor(intent, paperId, hasSelectedEvidence), paperId ? articles.title(paperId) : undefined)
+    }
     const toolLabels: Record<ResearchTool, string> = { paper_outline: '查看论文目录', paper_search: '搜索相关原文', paper_read: '核读论文段落' }
     const turnContext = (chat: Chat, text: string, refs: Reference[], options?: TurnOptions) => {
       if (typeof text !== 'string' || text.length > 40000 || !Array.isArray(refs) || refs.length > maxRefs || !refs.every(validReference)) throw new Error('消息或引用无效。')
       const cleaned = cleanTurnOptions(options)
       const intent = agentIntent(text)
-      if (intent === 'greeting') return { intent, options: { ...cleaned, paperId: undefined }, local: '', added: [], instruction: '' }
+      if (intent === 'greeting') return { intent, options: { ...cleaned, paperId: undefined }, local: '', added: [] }
       const paperId = permittedPaper(chat, cleaned.paperId)
       if (options?.paperId && !paperId) throw new Error('这篇论文不可用或不在当前工作区。')
       const explicit = new Set(refs.filter((ref) => ref.kind === 'article').map((ref) => ref.articleId))
@@ -145,7 +153,7 @@ else {
         else if (intent === 'overview') added = overviewEvidence(anchored, blocks, refs, Math.min(8, slots))
         else if (text.trim() && !verificationRequested(text)) added = relevantBlocks(anchored, blocks, text, refs).slice(0, slots)
       }
-      return { intent, options: { ...cleaned, paperId: anchored }, local, added, instruction: instructionFor(intent, anchored, refs.length + added.length > 0) }
+      return { intent, options: { ...cleaned, paperId: anchored }, local, added }
     }
     const startReply = (chatId: string, replyId: string) => {
       const chat = chats.get(chatId)
@@ -190,9 +198,7 @@ else {
           }
         }
         progress(intent === 'overview' ? '正在根据论文原文撰写讲解…' : '正在等待模型回答…')
-        const currentTurn = messages.at(-1)
-        const history = modelMessages(intent === 'paper-access' ? messages.slice(-1) : messages, resolve,
-          instructionFor(intent, paperId, Boolean(currentTurn?.sources?.length)), paperId ? articles.title(paperId) : undefined)
+        const history = turnMessages(intent === 'paper-access' ? messages.slice(-1) : messages, intent, resolve, paperId)
         const deadline = AbortSignal.timeout(75_000)
         try {
           return { ...await generate(config, history, AbortSignal.any([signal, deadline]), onDelta), researchSteps: [...new Set(steps)] }
@@ -333,11 +339,23 @@ else {
       return store.save({ ...latest, model: { ...latest.model, piPath: path } }).model.piPath
     })
     handle('settings:tokenHubModels', () => deepseek.listTokenHubModels(store.secret('tokenhub'), AbortSignal.any([shutdown.signal, AbortSignal.timeout(15_000)])))
-    handle('settings:testModel', async (provider?: Settings['model']['backend'], requestedPiModel?: string) => {
+    handle('settings:testModel', async (provider?: Settings['model']['backend'], value?: string) => {
       if (provider !== undefined && !['deepseek', 'tokenhub', 'pi'].includes(provider)) throw new Error('未知的模型服务商。')
       const saved = store.get().model
       const config = { ...saved, backend: provider ?? saved.backend }
-      if (config.backend === 'pi' && typeof requestedPiModel === 'string' && validPiModel(requestedPiModel)) config.piModel = requestedPiModel
+      if (value !== undefined) {
+        if (typeof value !== 'string') throw new Error('无效的模型测试配置。')
+        if (config.backend === 'pi') {
+          if (!validPiModel(value)) throw new Error('无效的 Pi 模型。')
+          config.piModel = value
+        } else if (config.backend === 'tokenhub') {
+          if (!tokenHubModelPattern.test(value)) throw new Error('无效的 TokenHub 模型。')
+          config.tokenHubModel = value
+        } else {
+          if (!validBaseUrl(value)) throw new Error('无效的 DeepSeek Base URL。')
+          config.baseUrl = value.replace(/\/+$/, '')
+        }
+      }
       if (config.backend === 'pi') {
         await piStream(config, app.getPath('userData'), [{ role: 'system', content: '这是模型连通性测试。' }, { role: 'user', content: '请只回答 OK。' }], AbortSignal.any([shutdown.signal, AbortSignal.timeout(45_000)]), () => {})
         return `Pi 连接正常 · ${config.piModel}`
@@ -350,7 +368,7 @@ else {
       const key = store.secret('deepseek')
       if (!key) throw new Error('还没有填写 DeepSeek API Key。')
       const started = Date.now()
-      const response = await net.fetch(`${config.baseUrl}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) })
+      const response = await net.fetch(`${config.baseUrl}/models`, { redirect: 'error', headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) })
       if (response.status === 401) throw new Error('DeepSeek 拒绝了这个 API Key（HTTP 401）。')
       if (!response.ok) throw new Error(`DeepSeek 返回 HTTP ${response.status}。`)
       const data = await response.json() as { data?: { id: string }[] }
@@ -391,8 +409,7 @@ else {
       const resolve = turnResolver(context.intent, modelConfig(context.options))
       const greeting = context.intent === 'greeting'
       const message = chats.draft(chat, content, greeting ? [] : refs, resolve, greeting ? 'ask' : workflow, context.options, context.added)
-      const paperId = context.options.paperId
-      const wire = modelMessages([...previous, message], resolve, context.instruction, paperId ? articles.title(paperId) : undefined)
+      const wire = turnMessages([...previous, message], context.intent, resolve, context.options.paperId)
       return { chars: wire.reduce((n, row) => n + row.content.length, 0), historyTurns: Math.min(previous.filter((row) => row.role === 'user').length, 7), local: false,
         added: (message.sources ?? []).filter((source) => context.added.some((ref) => sameRef(ref, source.ref))) }
     })
