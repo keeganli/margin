@@ -10,11 +10,10 @@ import * as mineru from './mineru'
 import { SettingsStore } from './settings'
 import { Projects } from './projects'
 import { piAgentDir, piStream } from './pi'
-import { relevantBlocks } from './paper-agent'
 import { overviewEvidence } from './overview-evidence'
 import { agentIntent, greetingReply, paperAccessInstruction, verificationRequested, type AgentIntent } from '../shared/agent-intent'
 import { boundedWire, documentTurn } from './document-turn'
-import { inputBudget, readingAction, readingProtocol, wireTokens } from './paper-reading'
+import { initialIndices, inputBudget, readingAction, readingProtocol, wireTokens } from './paper-reading'
 import { runResearchTools } from './research-tools'
 import { cleanTurnOptions, type TurnOptions } from '../shared/paper-agent'
 import type { Workflow } from '../shared/workflows'
@@ -134,6 +133,7 @@ else {
       const hasSelectedEvidence = Boolean(paperId && messages.at(-1)?.sources?.some((source) => {
         if (source.ref.articleId !== paperId) return false
         const current = resolve(source.ref)
+        if (source.ref.kind === 'block' && /^#{1,6}\s+[^\n]+$/.test(current.text.split('\n\n').at(-1)?.trim() ?? '')) return false
         return Boolean(current.location && current.text.trim() && (source.location ? source.location === current.location : !current.reparsed))
       }))
       const wire = modelMessages(messages, resolve, instructionFor(intent, paperId, hasSelectedEvidence), paperId ? articles.title(paperId) : undefined, (source) => !allowed || allowed.has(source.ref.articleId))
@@ -194,7 +194,13 @@ else {
         const blocks = articles.blocks(anchored)
         if (intent === 'paper-access') added = refs.some((ref) => ref.kind === 'quote') ? [] : overviewEvidence(anchored, blocks, refs, Math.min(2, slots))
         else if (intent === 'overview') added = overviewEvidence(anchored, blocks, refs, Math.min(8, slots))
-        else if (text.trim()) added = relevantBlocks(anchored, blocks, text, refs).slice(0, slots)
+        else if (text.trim()) {
+          const pinned = new Set(refs.flatMap((ref) => ref.articleId === anchored && ref.kind === 'block' ? [ref.blockId] : []))
+          added = initialIndices(anchored, blocks, text, false).flatMap((i) => {
+            const block = blocks[i]
+            return block && !block.meta && block.kind !== 'heading' && !pinned.has(block.id) ? [{ kind: 'block' as const, articleId: anchored, blockId: block.id }] : []
+          }).slice(0, Math.min(slots, 8))
+        }
       }
       return { intent, options: { ...cleaned, manualEvidence, paperId: anchored, focusBlockId }, local, added }
     }
