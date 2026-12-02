@@ -143,7 +143,7 @@ else {
       if (intent !== 'greeting' && materials.length && wire.at(-1)?.role === 'user') wire.at(-1)!.content = `${materials.join('\n\n')}\n\n${wire.at(-1)!.content}`
       return wire
     }
-    const documentEnabled = (paperId: string | undefined, intent: AgentIntent) => Boolean(paperId && intent !== 'greeting' && intent !== 'paper-access' && projects.partner().wholePaperConsent)
+    const documentEnabled = (paperId: string | undefined, intent: AgentIntent, focusBlockId?: string) => Boolean(paperId && intent !== 'greeting' && (focusBlockId || (intent !== 'paper-access' && projects.partner().wholePaperConsent)))
     const assembleTurn = (chat: Chat, messages: ChatMessage[], intent: AgentIntent, config: Settings['model'], paperId?: string) => {
       const last = messages.at(-1)!
       // Regeneration must not reuse a previous document payload after permission or scope changed.
@@ -154,7 +154,8 @@ else {
       }
       const budget = inputBudget(config.backend)
       const basicResolve = turnResolver(intent, config)
-      const readDocument = paperId && documentEnabled(paperId, intent) ? articles.readingDocument(paperId) : undefined
+      const focusBlockId = last.options?.focusBlockId
+      const readDocument = paperId && documentEnabled(paperId, intent, focusBlockId) ? articles.readingDocument(paperId) : undefined
       const cache = new Map<string, ReturnType<typeof basicResolve>>()
       const resolve = (ref: Reference) => {
         const key = JSON.stringify(ref)
@@ -165,7 +166,7 @@ else {
       }
       const wire = (navigation = '') => boundedWire(turnMessages(chat, messages, intent, resolve, paperId, navigation), budget)
       const document = readDocument && paperId && last.role === 'user' ? documentTurn({ ...readDocument, id: paperId, title: articles.title(paperId), history: messages,
-        last, budget, paperBudget: Math.min(Math.floor(budget * 0.72), Math.floor(config.fullTextLimit / 2.8)), overview: intent === 'overview', resolve, wire,
+        last, budget, paperBudget: Math.min(Math.floor(budget * 0.72), Math.floor(config.fullTextLimit / 2.8)), overview: intent === 'overview', focusBlockId, forceLookup: verificationRequested(last.content), resolve, wire,
         baseWire: (navigation) => turnMessages(chat, [last], intent, resolve, paperId, navigation) }) : undefined
       const resumeStatus = document?.resume ? document.read({ tool: 'continue' }) : ''
       return { budget, document, wire, resumeStatus }
@@ -176,7 +177,7 @@ else {
       if (allowed && refs.some((ref) => !allowed.has(ref.articleId))) throw new Error('引用不在当前项目内。')
       const cleaned = cleanTurnOptions(options)
       const intent = agentIntent(text)
-      if (intent === 'greeting') return { intent, options: { ...cleaned, paperId: undefined }, local: '', added: [] }
+      if (intent === 'greeting') return { intent, options: { ...cleaned, paperId: undefined, focusBlockId: undefined }, local: '', added: [] }
       const paperId = permittedPaper(chat, cleaned.paperId)
       if (options?.paperId && !paperId) throw new Error('这篇论文不可用或不在当前工作区。')
       const explicit = new Set(refs.filter((ref) => ref.kind === 'article').map((ref) => ref.articleId))
@@ -184,16 +185,18 @@ else {
       const manualEvidence = cleaned.manualEvidence ?? (!paperId && prior?.manualEvidence ? true : undefined)
       const anchored = manualEvidence ? undefined : paperId ?? (paperWide(intent) && explicit.size === 1 ? permittedPaper(chat, [...explicit][0]) : undefined)
         ?? (!refs.some((ref) => ref.kind === 'quote') ? permittedPaper(chat, prior?.paperId ?? chat.articleId) : undefined)
+      const focusBlockId = cleaned.focusBlockId ?? (!cleaned.paperId && !manualEvidence && prior?.paperId === anchored ? prior?.focusBlockId : undefined)
       const local = paperWide(intent) && !anchored && !refs.length ? selectPaperReply : ''
       const slots = Math.max(0, maxRefs - refs.length)
       let added: Reference[] = []
-      if (anchored && slots && !documentEnabled(anchored, intent)) {
+      if (focusBlockId && anchored && !articles.blocks(anchored).some((block) => block.id === focusBlockId)) throw new Error('定位段落已失效，请重新选择。')
+      if (anchored && slots && !documentEnabled(anchored, intent, focusBlockId)) {
         const blocks = articles.blocks(anchored)
         if (intent === 'paper-access') added = refs.some((ref) => ref.kind === 'quote') ? [] : overviewEvidence(anchored, blocks, refs, Math.min(2, slots))
         else if (intent === 'overview') added = overviewEvidence(anchored, blocks, refs, Math.min(8, slots))
         else if (text.trim()) added = relevantBlocks(anchored, blocks, text, refs).slice(0, slots)
       }
-      return { intent, options: { ...cleaned, manualEvidence, paperId: anchored }, local, added }
+      return { intent, options: { ...cleaned, manualEvidence, paperId: anchored, focusBlockId }, local, added }
     }
     const startReply = (chatId: string, replyId: string) => {
       const chat = chats.get(chatId)
@@ -220,11 +223,11 @@ else {
             return result.content.trim() ? { content: result.content, reasoning: '' } : fallback
           } catch (error) { signal.throwIfAborted(); if (last.options?.modelId || config.backend === 'tokenhub') throw error; return fallback }
         }
-        if (paperId && intent === 'paper-access' && last?.role === 'user' && !last.sources?.length) {
+        if (paperId && intent === 'paper-access' && last?.role === 'user' && !last.options?.focusBlockId && !last.sources?.length) {
           chats.addEvidence(messages, overviewEvidence(paperId, articles.blocks(paperId), [], 2), resolve)
         }
         // Preserve explicit excerpt-level verification for readers who have not allowed whole-document reading.
-        if (paperId && !documentEnabled(paperId, intent) && intent === 'question' && last?.role === 'user' && verificationRequested(last.content)) {
+        if (paperId && !documentEnabled(paperId, intent, last?.options?.focusBlockId) && intent === 'question' && last?.role === 'user' && verificationRequested(last.content)) {
           const deadline = AbortSignal.timeout(12_000)
           const pinned = last.refs ?? []
           const cap = Math.min(3, maxRefs - pinned.length)
@@ -248,16 +251,17 @@ else {
           for (const source of document.receipt.sources) if (latestText.includes(`<source id="${source.id}" `)) requested.add(source.id)
           document.receipt.requestedSourceIds = [...requested]
         }
-        if (document?.receipt.mode === 'sections' && paperId) {
-          const deadline = AbortSignal.timeout(16_000)
+        if (document) steps.push(...document.localNotes)
+        if (resumeStatus) steps.push(resumeStatus)
+        if (document?.maySupplement && paperId) {
+          const deadline = AbortSignal.timeout(12_000)
           const toolSignal = AbortSignal.any([signal, deadline])
           const visited = new Set<string>()
           const checkScope = () => {
             if (!permittedPaper(chat, paperId) || !projects.partner().wholePaperConsent || articles.readingDocument(paperId).revision !== document.receipt.revision) throw new Error('论文范围或解析版本已变更，请重新发送。')
           }
-          let status = resumeStatus
-          if (status) steps.push(status)
-          for (let i = 0; i < 3; i++) {
+          let status = ''
+          for (let i = 0; i < 2; i++) {
             signal.throwIfAborted()
             checkScope()
             const planner = wire(document.navigation + (status ? `\n上一次补读：${status}` : ''))
@@ -528,7 +532,7 @@ else {
       const assembled = assembleTurn(chat, [...previous, message], context.intent, modelConfig(context.options), context.options.paperId)
       const wire = assembled.wire()
       return { chars: wire.reduce((n, row) => n + row.content.length, 0), historyTurns: Math.max(0, wire.filter((row) => row.role === 'user').length - 1), local: false,
-        reading: assembled.document?.receipt.mode, tokens: wireTokens(wire), budget: assembled.budget,
+        reading: assembled.document?.receipt.mode, maySupplement: assembled.document?.maySupplement, tokens: wireTokens(wire), budget: assembled.budget,
         added: assembled.document?.receipt.sources.slice(0, 12) ?? (message.sources ?? []).filter((source) => context.added.some((ref) => sameRef(ref, source.ref))) }
     })
     handle('chat:send', (id: string, content: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => {

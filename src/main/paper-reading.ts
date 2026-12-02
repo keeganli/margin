@@ -20,7 +20,7 @@ export const sectionOutline = (sections: PaperSection[], page: number) => sectio
   .map(({ id, title, depth }) => ({ id, title: title.slice(0, 80), depth }))
 
 function label(text: string, kind: string): string | undefined {
-  const named = /(?:equation|eq\.?|figure|fig\.?|table|公式|式|图|表)\s*[（(]?\s*([a-z]?\d+(?:[.\-]\d+)*)\s*[）)]?/i.exec(text)
+  const named = /(?:equation|eq\.?|figure|fig\.?|table|公式|式|图|表)\s*[（(]?\s*([a-z]?\d+(?:[.\-]\d+)*[a-z]?)\s*[）)]?/i.exec(text)
   const equation = kind === 'math' ? /\\tag\{([^{}]{1,12})\}|\((\d+(?:\.\d+)*)\)\s*(?:\$+)?\s*$/.exec(text) : null
   return named?.[1]?.toLowerCase() ?? equation?.[1]?.toLowerCase() ?? equation?.[2]
 }
@@ -28,6 +28,19 @@ function label(text: string, kind: string): string | undefined {
 export function numberedBlocks(blocks: Block[], kind: 'math' | 'figure' | 'table', number: string): number[] {
   return blocks.flatMap((block, i) => block.kind === kind && label(block.caption ?? blockSource(block), kind) === number.toLowerCase() ? [i] : []).slice(0, 4)
 }
+
+export function numberedRequests(question: string) {
+  return [...question.matchAll(/(equation|eq\.?|figure|fig\.?|table|公式|式|图|表)\s*[（(]?\s*([a-z]?\d+(?:[.\-]\d+)*[a-z]?)/gi)].slice(0, 8).map((match) => ({
+    kind: (/^(?:fig|图)/i.test(match[1]) ? 'figure' : /^(?:table|表)/i.test(match[1]) ? 'table' : 'math') as 'figure' | 'table' | 'math', number: match[2],
+  }))
+}
+
+export function neighboringIndices(section: PaperSection, index: number): number[] {
+  return [...new Set([index, index + 1, index - 1, index + 2, index - 2, section.start, index + 3])].filter((i) => i >= section.start && i < section.end)
+}
+
+export const wantsPaperMaterial = (question: string) => /论文|文中|本文|文章|原文|作者|定义|公式|实验|超参|机制|怎么做到|对照|局限|\b(?:paper|authors?|equations?|experiment|ablation|in the (?:article|text))\b/i.test(question)
+export const refersBack = (question: string) => /刚才|上面|那个|这个|这一|这不|同一个|同样|假设|举个例|走一层|接着|继续|\b(?:it|that|this|same|the example|earlier)\b/i.test(question)
 
 export function initialIndices(id: string, blocks: Block[], question: string, overview: boolean): number[] {
   const indices = new Map(blocks.map((block, i) => [block.id, i]))
@@ -38,13 +51,18 @@ export function initialIndices(id: string, blocks: Block[], question: string, ov
   const translated = aliases.filter(([pattern]) => pattern.test(question)).map(([, text]) => text)
   const refs = overview ? overviewEvidence(id, blocks, [], 5) : relevantBlocks(id, blocks, [question, ...translated].join(' '), []).slice(0, 4)
   const result = new Set<number>()
-  for (const match of question.matchAll(/(equation|eq\.?|figure|fig\.?|table|公式|式|图|表)\s*[（(]?\s*([a-z]?\d+(?:[.\-]\d+)*)/gi)) {
-    const kind = /^(?:fig|图)/i.test(match[1]) ? 'figure' : /^(?:table|表)/i.test(match[1]) ? 'table' : 'math'
-    for (const i of numberedBlocks(blocks, kind, match[2])) result.add(i)
+  const sections = paperSections(blocks)
+  for (const { kind, number } of numberedRequests(question)) for (const i of numberedBlocks(blocks, kind, number)) {
+    const section = sections.find((s) => i >= s.start && i < s.end)
+    for (const neighbor of section ? neighboringIndices(section, i).slice(0, 4) : [i]) result.add(neighbor)
+  }
+  for (const match of question.matchAll(/(?:第\s*(\d+(?:\.\d+)*)\s*节|\bsection\s+(\d+(?:\.\d+)*))/gi)) {
+    const number = match[1] ?? match[2]
+    const section = sections.find((row) => row.title.match(/^\s*\d+(?:\.\d+)*/)?.[0]?.trim() === number)
+    if (section) for (let i = section.start; i < Math.min(section.end, section.start + 6); i++) result.add(i)
   }
   if (translated.length && /结构|机制|怎么|原理|为何|为什么/u.test(question)) {
-    const sections = paperSections(blocks).filter((section) => section.depth > 1)
-    const ranked = sections.map((section) => ({ section, score: translated.filter((term) => section.title.toLowerCase().includes(term)).length })).filter((row) => row.score > 0)
+    const ranked = sections.filter((section) => section.depth > 1).map((section) => ({ section, score: translated.filter((term) => section.title.toLowerCase().includes(term)).length })).filter((row) => row.score > 0)
       .sort((a, b) => b.score - a.score || b.section.depth - a.section.depth)
     const target = ranked[0]?.section
     if (target) for (let i = target.start; i < Math.min(target.end, target.start + 6); i++) result.add(i)
@@ -53,7 +71,8 @@ export function initialIndices(id: string, blocks: Block[], question: string, ov
     const i = indices.get(ref.blockId)!
     result.add(i)
     // Keep equations, definitions and captions adjacent to their introducing paragraph, even across pages.
-    for (const neighbor of [i + 1, i - 1, i + 2]) if (blocks[neighbor] && blocks[neighbor].kind !== 'heading') result.add(neighbor)
+    const section = sections.find((row) => i >= row.start && i < row.end)
+    if (section) for (const neighbor of neighboringIndices(section, i).slice(1, 4)) result.add(neighbor)
   }
   return [...result]
 }

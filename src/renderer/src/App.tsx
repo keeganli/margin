@@ -300,12 +300,13 @@ export function App() {
   const addRef = useCallback((chatId: string, ref: Reference) => setDrafts((all) => {
     const draft = all[chatId] ?? emptyDraft
     if (draft.refs.some((r) => JSON.stringify(r) === JSON.stringify(ref))) return all
-    return { ...all, [chatId]: { ...draft, refs: [...draft.refs, ref], ...(ref.kind === 'quote' ? { paperId: undefined, paperEnabled: false } : {}) } }
+    return { ...all, [chatId]: { ...draft, refs: [...draft.refs, ref], ...((ref.kind === 'block' || ref.kind === 'quote') ? { paperId: ref.articleId, paperEnabled: true, focusBlockId: ref.blockId } : {}) } }
   }), [])
   const onQuote = useCallback((ref: Reference, ask: boolean) => run(async () => {
     if (!ask) { addRef(await ensureDock(), ref); return }
     const chat = await newChat({ articleId: ref.articleId })
-    setDraft(chat.id, { text: workflows.explain.prompt, refs: [ref], workflow: 'explain', paperEnabled: false })
+    setDraft(chat.id, { text: workflows.explain.prompt, refs: [ref], workflow: 'explain', paperId: ref.articleId, paperEnabled: true,
+      focusBlockId: ref.kind === 'quote' || ref.kind === 'block' ? ref.blockId : undefined })
     setDock({ open: true, chatId: chat.id })
   }), [run, ensureDock, addRef, newChat, setDraft])
   const onContinue = useCallback((note: ArticleNote) => run(async () => {
@@ -323,7 +324,7 @@ export function App() {
   const send = (chatId: string, text: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => run(async () => {
     const chat = await api.send(chatId, text, refs, workflow, options)
     acceptReply(chat)
-    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: options?.modelId, tokenHubModel: options?.tokenHubModel, paperId: options?.paperId, paperEnabled: options?.paperId ? true : options?.manualEvidence ? false : undefined })
+    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: options?.modelId, tokenHubModel: options?.tokenHubModel, paperId: options?.paperId, focusBlockId: options?.focusBlockId, paperEnabled: options?.paperId ? true : options?.manualEvidence ? false : undefined })
     void refreshChats()
   })
   const regenerate = (chatId: string) => run(async () => { acceptReply(await api.regenerate(chatId)) })

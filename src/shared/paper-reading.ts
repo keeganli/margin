@@ -3,7 +3,7 @@ import type { Source } from './chat'
 export type ReadingReceipt = {
   title: string
   revision: string
-  mode: 'full' | 'sections'
+  mode: 'full' | 'sections' | 'nearby'
   totalBlocks: number
   sources: Source[]
   requestedSourceIds: string[]

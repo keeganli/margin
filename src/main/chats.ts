@@ -55,11 +55,12 @@ export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) 
   const latest = history.at(-1)
   const latestIds = new Set(latest?.sources?.map((source) => source.id) ?? [])
   const manual = latest?.options?.manualEvidence || (!latest?.options?.paperId && latest?.refs?.some((ref) => ref.kind === 'quote'))
-  const limit = manual ? '核对论文只用本轮手动引用；历史回答不是证据。' : ''
+  const focus = Boolean(latest?.options?.focusBlockId)
+  const limit = manual ? '核对论文只用本轮手动引用；历史回答不是证据。' : focus ? '本轮只提供选段及同小节相邻原文，不代表整篇。' : ''
   const out: ModelMessage[] = [{ role: 'system', content: [systemPrompt, limit, instruction].filter(Boolean).join('\n\n') }]
   for (const message of recent) {
     if (message.role === 'assistant') { if (message.content && !message.error) out.push({ role: 'assistant', content: message.content.slice(0, 6000) }); continue }
-    const sources = (message.sources ?? []).filter((source) => allowSource(source) && (message === latest || (!manual && !message.reading?.sources.some((row) => row.id === source.id))))
+    const sources = (message.sources ?? []).filter((source) => allowSource(source) && (message === latest || (!manual && !focus && !message.reading?.sources.some((row) => row.id === source.id))))
     const blocks = sources.filter((s) => !sent.has(s.id)).flatMap((s) => {
       const current = resolve(s.ref)
       const stale = s.location ? s.location !== current.location : current.reparsed
