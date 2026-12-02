@@ -14,13 +14,13 @@ import { relevantBlocks } from './paper-agent'
 import { overviewEvidence } from './overview-evidence'
 import { agentIntent, greetingReply, overviewInstruction, verificationRequested, type AgentIntent } from '../shared/agent-intent'
 import { runResearchTools, type ResearchTool } from './research-tools'
-import { cleanTurnOptions, type AgentThinking, type TurnOptions } from '../shared/paper-agent'
+import { cleanTurnOptions, type TurnOptions } from '../shared/paper-agent'
 import type { Workflow } from '../shared/workflows'
 import type { ProjectInput } from '../shared/projects'
 import { Translator } from './translator'
 import type { Mark, Secrets } from '../shared/articles'
 import { maxRefs, sameRef, validReference, type Chat, type ChatEvent, type ChatInput, type Reference } from '../shared/chat'
-import type { Settings } from '../shared/settings'
+import { chatModelLabel as modelLabel, validPiModel, type Settings } from '../shared/settings'
 
 // Set the data path before requesting the singleton lock. Never migrate packaged user data into dev.
 const appName = app.isPackaged ? 'Margin' : 'Margin Dev'
@@ -93,14 +93,23 @@ else {
     const limit = () => store.get().model.fullTextLimit
     const resolveRef = (ref: Reference) => articles.resolve(ref, limit())
     const emit = (event: ChatEvent) => window?.webContents.send('chat:event', event)
-    const modelLabel = (config: Settings['model']) => config.backend === 'pi' ? `Pi · ${config.piModel}` : config.model
-    const modelConfig = (thinking?: AgentThinking): Settings['model'] => {
-      const config = store.get().model
+    const modelConfig = (options?: TurnOptions): Settings['model'] => {
+      const saved = store.get().model
+      const id = options?.modelId
+      const config = !id ? saved : id === 'pi' || id === 'tokenhub' ? { ...saved, backend: id } : { ...saved, backend: 'deepseek' as const, model: id }
+      const thinking = options?.thinking
       if (!thinking || thinking === 'default') return config
       return thinking === 'off' ? { ...config, thinking: false } : { ...config, thinking: true, effort: thinking }
     }
-    const generate = (config: Settings['model'], messages: deepseek.ModelMessage[], signal: AbortSignal, onDelta: (delta: { content?: string; reasoning?: string }) => void) =>
-      config.backend === 'pi' ? piStream(config, app.getPath('userData'), messages, signal, onDelta) : deepseek.stream(config, store.secret('deepseek'), messages, signal, onDelta)
+    const generate = async (config: Settings['model'], messages: deepseek.ModelMessage[], signal: AbortSignal, onDelta: (delta: { content?: string; reasoning?: string }) => void) => {
+      if (config.backend === 'pi') {
+        if (!config.piEnabled) throw new Error('请先在设置 → 模型中配置本机 Pi。')
+        return piStream(config, app.getPath('userData'), messages, signal, onDelta)
+      }
+      const key = store.secret(config.backend)
+      if (config.backend === 'deepseek') return deepseek.stream(config, key, messages, signal, onDelta)
+      return { content: await deepseek.complete(config, key, messages, AbortSignal.any([signal, AbortSignal.timeout(180_000)])), reasoning: '' }
+    }
     const permittedPaper = (chat: Chat, id?: string): string | undefined => {
       if (!id) return undefined
       const project = chat.projectId && projects.list().find((row) => row.id === chat.projectId)
@@ -116,7 +125,7 @@ else {
       if (typeof text !== 'string' || text.length > 40000 || !Array.isArray(refs) || refs.length > maxRefs || !refs.every(validReference)) throw new Error('消息或引用无效。')
       const cleaned = cleanTurnOptions(options)
       const intent = agentIntent(text)
-      if (intent === 'greeting') return { intent, options: { thinking: cleaned.thinking }, local: '', added: [], instruction: '' }
+      if (intent === 'greeting') return { intent, options: { ...cleaned, paperId: undefined }, local: '', added: [], instruction: '' }
       const paperId = permittedPaper(chat, cleaned.paperId)
       if (options?.paperId && !paperId) throw new Error('这篇论文不可用或不在当前工作区。')
       const explicit = new Set(refs.filter((ref) => ref.kind === 'article').map((ref) => ref.articleId))
@@ -136,7 +145,7 @@ else {
       const chat = chats.get(chatId)
       const last = chat.messages.at(-2)
       const intent = agentIntent(last?.content ?? '')
-      const config = modelConfig(last?.options?.thinking)
+      const config = modelConfig(last?.options)
       const paperId = permittedPaper(chat, last?.options?.paperId)
       const local = intent === 'overview' && !paperId && !last?.refs?.length ? selectPaperReply : ''
       const resolve = turnResolver(intent, config)
@@ -146,12 +155,12 @@ else {
         if (local) return { content: local, reasoning: '' }
         if (intent === 'greeting' && last?.role === 'user') {
           const fallback = { content: greetingReply(last.content), reasoning: '', modelLabel: 'Margin · 本地' }
-          if (config.backend === 'deepseek' && !store.secret('deepseek')) return fallback
+          if (!last.options?.modelId && config.backend !== 'pi' && !store.secret(config.backend)) return fallback
           progress('正在等待模型回答…')
           try {
             const result = await generate({ ...config, thinking: false }, modelMessages([{ ...last, refs: [], sources: [] }], resolve), AbortSignal.any([signal, AbortSignal.timeout(8_000)]), () => {})
             return result.content.trim() ? { content: result.content, reasoning: '' } : fallback
-          } catch { signal.throwIfAborted(); return fallback }
+          } catch (error) { signal.throwIfAborted(); if (last.options?.modelId || config.backend === 'tokenhub') throw error; return fallback }
         }
         if (paperId && last?.role === 'user' && verificationRequested(last.content)) {
           const pinned = last.refs ?? [], blocks = articles.blocks(paperId), cap = Math.min(4, maxRefs - pinned.length)
@@ -261,7 +270,7 @@ else {
       ]
       const answer = config.backend === 'pi'
         ? (await piStream(config, app.getPath('userData'), messages, AbortSignal.any([shutdown.signal, AbortSignal.timeout(180_000)]), () => {})).content
-        : await deepseek.complete(config, store.secret('deepseek'), messages)
+        : await deepseek.complete(config, store.secret(config.backend), messages)
       return articles.answer(id, note, answer)
     })
     handle('article:export', async (id: string) => {
@@ -312,16 +321,23 @@ else {
       const latest = store.get()
       return store.save({ ...latest, model: { ...latest.model, piPath: path } }).model.piPath
     })
-    handle('settings:testModel', async () => {
-      const config = store.get().model
+    handle('settings:testModel', async (provider?: Settings['model']['backend'], requestedPiModel?: string) => {
+      if (provider !== undefined && !['deepseek', 'tokenhub', 'pi'].includes(provider)) throw new Error('未知的模型服务商。')
+      const saved = store.get().model
+      const config = { ...saved, backend: provider ?? saved.backend }
+      if (config.backend === 'pi' && typeof requestedPiModel === 'string' && validPiModel(requestedPiModel)) config.piModel = requestedPiModel
       if (config.backend === 'pi') {
         await piStream(config, app.getPath('userData'), [{ role: 'system', content: '这是模型连通性测试。' }, { role: 'user', content: '请只回答 OK。' }], AbortSignal.any([shutdown.signal, AbortSignal.timeout(45_000)]), () => {})
         return `Pi 连接正常 · ${config.piModel}`
       }
+      if (config.backend === 'tokenhub') {
+        await deepseek.complete(config, store.secret('tokenhub'), [{ role: 'user', content: '请只回答 OK。' }], AbortSignal.any([shutdown.signal, AbortSignal.timeout(45_000)]))
+        return `TokenHub 连接正常 · ${config.tokenHubModel}（非流式）`
+      }
       const key = store.secret('deepseek')
       if (!key) throw new Error('还没有填写 DeepSeek API Key。')
       const started = Date.now()
-      const response = await net.fetch(`${store.get().model.baseUrl}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) })
+      const response = await net.fetch(`${config.baseUrl}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) })
       if (response.status === 401) throw new Error('DeepSeek 拒绝了这个 API Key（HTTP 401）。')
       if (!response.ok) throw new Error(`DeepSeek 返回 HTTP ${response.status}。`)
       const data = await response.json() as { data?: { id: string }[] }
@@ -359,7 +375,7 @@ else {
       const context = turnContext(chat, content, refs, options)
       if (context.local) return { chars: 0, historyTurns: 0, added: [], local: true }
       const previous = context.intent === 'greeting' ? [] : chat.messages.filter((message) => !message.pending)
-      const resolve = turnResolver(context.intent, modelConfig(context.options.thinking))
+      const resolve = turnResolver(context.intent, modelConfig(context.options))
       const greeting = context.intent === 'greeting'
       const message = chats.draft(chat, content, greeting ? [] : refs, resolve, greeting ? 'ask' : workflow, context.options, context.added)
       const wire = modelMessages([...previous, message], resolve, context.instruction)
@@ -368,8 +384,11 @@ else {
     })
     handle('chat:send', (id: string, content: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => {
       const context = turnContext(chats.get(id), content, refs, options)
-      if (!context.local && context.intent !== 'greeting' && store.get().model.backend === 'deepseek' && !store.secret('deepseek')) throw new Error('请先在设置 → 模型中填写 DeepSeek API Key。')
-      const resolve = turnResolver(context.intent, modelConfig(context.options.thinking))
+      const config = modelConfig(context.options)
+      if (!context.local && (context.intent !== 'greeting' || context.options.modelId || config.backend === 'tokenhub') && config.backend !== 'pi' && !store.secret(config.backend)) {
+        throw new Error(`请先在设置 → 模型中填写 ${config.backend === 'tokenhub' ? 'TokenHub' : 'DeepSeek'} API Key。`)
+      }
+      const resolve = turnResolver(context.intent, config)
       const { chat, replyId } = chats.addTurn(id, content, context.intent === 'greeting' ? [] : refs, resolve, context.local || context.intent === 'greeting' ? 'ask' : workflow, context.options, context.added)
       startReply(id, replyId); return chat
     })

@@ -24,8 +24,10 @@ export type Settings = {
     view: TranslationView
   }
   model: {
-    backend: 'deepseek' | 'pi'
+    backend: 'deepseek' | 'pi' | 'tokenhub'
+    piEnabled: boolean
     piPath: string
+    tokenHubModel: string
     piModel: string
     baseUrl: string
     model: 'deepseek-flash' | 'deepseek-v4-pro'
@@ -69,7 +71,7 @@ export const defaultSettings: Settings = {
     fontSize: 16, lineHeight: 1.75, paragraphSpacing: 0.4, pageWidth: pageWidths.medium, reduceMotion: false,
   },
   reading: { defaultTab: 'toc', notesCollapsed: false, imageMaxWidth: 100, view: 'bilingual' },
-  model: { backend: 'deepseek', piPath: '', piModel: 'openai-codex/gpt-5.6-sol', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', thinking: true, effort: 'high', fullTextLimit: 400_000 },
+  model: { backend: 'deepseek', piEnabled: false, tokenHubModel: 'hy4-flash', piPath: '', piModel: 'openai-codex/gpt-5.6-sol', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', thinking: true, effort: 'high', fullTextLimit: 400_000 },
   parsing: { modelVersion: 'pipeline', language: 'ch', ocr: true, formula: true, table: true },
   translation: { baseUrl: 'https://tokenhub.tencentmaas.com/v1', model: 'hy-mt3-pro', target: '简体中文', auto: true, concurrency: 4 },
   network: { proxy: '' },
@@ -94,6 +96,12 @@ export function validProxy(value: string): boolean {
     return ['http:', 'https:', 'socks4:', 'socks5:'].includes(url.protocol) && !url.username && !url.password && url.pathname.length <= 1 && !url.search
   } catch { return false }
 }
+
+export const tokenHubBaseUrl = 'https://tokenhub.tencentmaas.com/v1'
+export const chatModelIds = ['deepseek-flash', 'deepseek-v4-pro', 'tokenhub', 'pi'] as const
+export type ChatModelId = typeof chatModelIds[number]
+export const selectedChatModel = (config: Settings['model']): ChatModelId => config.backend === 'deepseek' ? config.model : config.backend
+export const chatModelLabel = (config: Settings['model'], id = selectedChatModel(config)) => id === 'pi' ? `Pi · ${config.piModel}` : id === 'tokenhub' ? `TokenHub · ${config.tokenHubModel}` : `DeepSeek · ${id}`
 
 export const validPiPath = (value: string) => !value || (value.length <= 1024 && /^(?:\/|[A-Za-z]:[\\/])/.test(value) && !/[\x00-\x1f]/.test(value))
 export const validPiModel = (value: string) => /^[a-z][a-z0-9-]{0,40}\/[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value)
@@ -127,7 +135,9 @@ export function normalizeSettings(input: unknown): Settings {
       view: pick(r.view, ['original', 'bilingual', 'parallel', 'translation'], d.reading.view),
     },
     model: {
-      backend: pick(m.backend, ['deepseek', 'pi'], d.model.backend),
+      backend: pick(m.backend, ['deepseek', 'pi', 'tokenhub'], d.model.backend),
+      piEnabled: m.backend === 'pi' || Boolean(typeof m.piPath === 'string' && m.piPath && validPiPath(m.piPath)) || m.piEnabled === true,
+      tokenHubModel: str(m.tokenHubModel, /^[\w.:/-]{1,80}$/, d.model.tokenHubModel),
       piPath: typeof m.piPath === 'string' && validPiPath(m.piPath) ? m.piPath : d.model.piPath,
       piModel: typeof m.piModel === 'string' && validPiModel(m.piModel) ? m.piModel : d.model.piModel,
       baseUrl: typeof m.baseUrl === 'string' && validBaseUrl(m.baseUrl) ? m.baseUrl.replace(/\/+$/, '') : d.model.baseUrl,

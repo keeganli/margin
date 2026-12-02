@@ -4,20 +4,21 @@ import type { Article, ArticleNote } from '../../shared/articles'
 import type { Block } from '../../shared/blocks'
 import { maxRefs, sameRef, type Chat, type ChatMessage, type Reference, type Source } from '../../shared/chat'
 import { answerMarkdown, minArticles, streamingText, unpackAnswer, workflows, type Workflow } from '../../shared/workflows'
+import { chatModelLabel, selectedChatModel, type ChatModelId, type Settings } from '../../shared/settings'
 import { thinkingOptions, type AgentThinking, type ContextPreview, type TurnOptions } from '../../shared/paper-agent'
 import { api } from './api'
 import { agentIntent, verificationRequested } from '../../shared/agent-intent'
 import { renderMessage } from './render'
 
-export type Draft = { text: string; refs: Reference[]; workflow?: Workflow; thinking?: AgentThinking; paperId?: string; paperEnabled?: boolean }
+export type Draft = { text: string; refs: Reference[]; workflow?: Workflow; thinking?: AgentThinking; modelId?: ChatModelId; paperId?: string; paperEnabled?: boolean }
 export type ArticleIndex = { blocks: Block[]; notes: ArticleNote[] }
 type Option = { key: string; icon: 'article' | 'block' | 'note'; title: string; detail?: string; ref: Reference; drill?: string }
 type Props = {
   chat: Chat
   articles: Article[]
   scopedArticleIds?: string[]
-  backend: string
-  defaultThinking: AgentThinking
+  model: Settings['model']
+  configuredModels: readonly ChatModelId[]
   onModelSettings: () => void
   /** Article whose sections and notes are offered first in the @ menu. */
   contextArticle: string | null
@@ -36,13 +37,13 @@ type Props = {
 const clip = (text: string, n: number) => text.length > n ? `${text.slice(0, n)}…` : text
 const icons = { article: FileText, block: Hash, note: StickyNote }
 
-export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThinking, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onSaveNote }: Props) {
+export function ChatView({ chat, articles, scopedArticleIds, model, configuredModels, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onSaveNote }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
   const composing = useRef(false)
-  const [panel, setPanel] = useState<'actions' | 'scope' | null>(null)
+  const [panel, setPanel] = useState<'actions' | 'scope' | 'model' | null>(null)
   const [expandedRefs, setExpandedRefs] = useState(false)
   const [mention, setMention] = useState<{ query: string; start: number; active: number } | null>(null)
   const [index, setIndex] = useState<Record<string, ArticleIndex | null>>({})
@@ -55,7 +56,11 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
   const contextArticle = ready.some((article) => article.id === preferredArticle) ? preferredArticle : null
   const mode = draft.workflow ?? 'ask'
   const researchPapers = ready.filter((article) => !scopedArticleIds || scopedArticleIds.includes(article.id))
-  const priorBinding = [...chat.messages].reverse().find((row) => row.role === 'user')?.options?.paperId
+  const priorTurn = chat.messages.findLast((row) => row.role === 'user')?.options
+  const priorBinding = priorTurn?.paperId
+  const modelId = draft.modelId ?? priorTurn?.modelId ?? selectedChatModel(model)
+  const modelOverride = draft.modelId ?? priorTurn?.modelId ?? (configuredModels.includes(modelId) ? modelId : undefined)
+  const defaultThinking = model.thinking ? model.effort : 'off'
   const implicitPaper = priorBinding ?? contextArticle
   const automatic = draft.paperEnabled !== false && researchPapers.some((article) => article.id === implicitPaper) && !draft.refs.some((ref) => ref.kind === 'quote') ? implicitPaper : null
   const paperId = researchPapers.some((article) => article.id === draft.paperId) ? draft.paperId : automatic ?? undefined
@@ -64,11 +69,11 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
     if (busy) return
     let active = true
     const timer = setTimeout(() => {
-      api.previewChat(chat.id, draft.text, draft.refs, draft.workflow, { thinking: draft.thinking, paperId })
+      api.previewChat(chat.id, draft.text, draft.refs, draft.workflow, { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, modelId: modelOverride })
         .then((value) => { if (active) setPreview({ draft, value }) }).catch(() => { if (active) setPreviewFailed(draft) })
     }, 240)
     return () => { active = false; clearTimeout(timer) }
-  }, [chat.id, chat.messages.length, draft, busy, backend, paperId, articles.find((article) => article.id === paperId)?.reparsing])
+  }, [chat.id, chat.messages.length, draft, busy, model, modelId, modelOverride, paperId, articles.find((article) => article.id === paperId)?.reparsing])
   const intent = agentIntent(draft.text)
   const enoughSources = intent === 'greeting' || new Set(draft.refs.map((ref) => ref.articleId)).size >= minArticles(mode)
   const turnByMessage = useMemo(() => {
@@ -177,7 +182,7 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
     if (composing.current || !draft.text.trim() || busy || !enoughSources) return
     followLatest.current = true
     if (list.current) list.current.scrollTop = list.current.scrollHeight
-    onSend(draft.text, draft.refs, mode, { thinking: draft.thinking, paperId })
+    onSend(draft.text, draft.refs, mode, { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, modelId: modelOverride })
     setPanel(null)
     setMention(null)
     setExpandedRefs(false)
@@ -259,33 +264,40 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
         if (event.key === 'Escape' && panel) { setPanel(null); input.current?.focus() }
       }}>
         <div className="composer-frame">
-          <button type="button" className="composer-add" aria-label="引用与回答设置" aria-expanded={panel === 'actions'} onClick={() => { setMention(null); setPanel(panel === 'actions' ? null : 'actions') }}><Plus size={17} /></button>
           <textarea ref={input} rows={1} value={draft.text} maxLength={40000} placeholder="问论文，或用 @ 添加引用…"
             aria-label="消息" onChange={(e) => { onDraft({ ...draft, text: e.target.value }); if (!composing.current) detect(e.target.value, e.target.selectionStart) }}
             onCompositionStart={() => { composing.current = true; setMention(null) }}
             onCompositionEnd={(e) => { composing.current = false; detect(e.currentTarget.value, e.currentTarget.selectionStart) }}
             onKeyDown={onKey} onClick={(e) => { setPanel(null); detect(draft.text, e.currentTarget.selectionStart) }} onBlur={() => setMention(null)} />
-          <button type="button" className="composer-model" title={backend + ' · 打开模型设置'} onClick={onModelSettings}><Cpu size={13} /><span>{backend}</span></button>
-          {busy ? <button className="send stop" title="停止" onClick={onStop}><Square size={14} /></button>
-            : <button className="send" title="发送" disabled={!draft.text.trim() || !enoughSources} onClick={send}><ArrowUp size={16} /></button>}
+          <div className="composer-toolbar">
+            <button type="button" className="composer-add" aria-label="引用与回答设置" aria-expanded={panel === 'actions'} onClick={() => { setMention(null); setPanel(panel === 'actions' ? null : 'actions') }}><Plus size={17} /></button>
+            <button className="composer-scope" aria-label="证据范围" aria-expanded={panel === 'scope'} onClick={() => { setMention(null); setPanel(panel === 'scope' ? null : 'scope') }}>
+              <BookOpen size={13} /><span>{intent === 'greeting' ? '不附论文' : paperId ? researchPapers.find((article) => article.id === paperId)?.title : '仅手动引用'}</span>
+            </button>
+            <button type="button" className="composer-model" aria-label={`切换模型：${chatModelLabel(model, modelId)}`} aria-expanded={panel === 'model'} title={chatModelLabel(model, modelId)} disabled={busy} onClick={() => { setMention(null); setPanel(panel === 'model' ? null : 'model') }}><Cpu size={13} /><span>{chatModelLabel(model, modelId)}</span></button>
+            {busy ? <button className="send stop" title="停止" onClick={onStop}><Square size={14} /></button>
+              : <button className="send" title="发送" disabled={!draft.text.trim() || !enoughSources} onClick={send}><ArrowUp size={16} /></button>}
+          </div>
         </div>
+        {panel === 'model' && <div className="composer-panel composer-model-panel" role="group" aria-label="已配置模型">
+          {configuredModels.length === 0 && <p>尚未配置聊天模型。</p>}
+          {configuredModels.map((id) => <button type="button" key={id} className="composer-model-option" aria-pressed={id === modelId} onClick={() => {
+            onDraft({ ...draft, modelId: id }); setPanel(null); input.current?.focus()
+          }}>{chatModelLabel(model, id)}{id === 'tokenhub' && <small>非流式</small>}</button>)}
+          <button type="button" className="composer-model-option" onClick={() => { setPanel(null); onModelSettings() }}>配置模型…</button>
+        </div>}
         {panel === 'actions' && <div className="composer-panel">
           <button type="button" className="composer-reference-action" disabled={draft.refs.length >= maxRefs} onClick={addReference}><Plus size={13} />添加引用 <kbd>@</kbd></button>
-          <label title="请求的思考强度；实际能力由模型决定。">思考强度<select aria-label="思考强度" value={draft.thinking ?? 'default'} onChange={(e) => onDraft({ ...draft, thinking: e.target.value as AgentThinking })}>
+          {modelId !== 'tokenhub' && <label title="请求的思考强度；实际能力由模型决定。">思考强度<select aria-label="思考强度" value={draft.thinking ?? 'default'} onChange={(e) => onDraft({ ...draft, thinking: e.target.value as AgentThinking })}>
             {Object.entries(thinkingOptions).map(([id, label]) => <option key={id} value={id}>{id === 'default' ? `思考 ${thinkingOptions[defaultThinking]}（默认）` : `思考 ${label}`}</option>)}
-          </select></label>
+          </select></label>}
           <label>回答模式<select aria-label="回答模式" value={mode} onChange={(e) => {
             const workflow = e.target.value as Workflow
             const text = !draft.text.trim() || draft.text === workflows[mode].prompt ? workflows[workflow].prompt : draft.text
             onDraft({ ...draft, text, workflow }); setPanel(null); input.current?.focus()
           }}>{Object.entries(workflows).map(([id, item]) => <option key={id} value={id}>{item.label}</option>)}</select></label>
         </div>}
-        <div className="composer-meta">
-          <button className="composer-scope" aria-expanded={panel === 'scope'} onClick={() => { setMention(null); setPanel(panel === 'scope' ? null : 'scope') }}>
-            <BookOpen size={13} /><span>{intent === 'greeting' ? '不附论文' : paperId ? researchPapers.find((article) => article.id === paperId)?.title : '仅手动引用'}</span>
-          </button>
-          {!enoughSources && <span>{mode === 'compare' ? '用 @ 引用至少两篇文章' : '请先添加引用'}</span>}
-        </div>
+        {!enoughSources && <p className="composer-meta">{mode === 'compare' ? '用 @ 引用至少两篇文章' : '请先添加引用'}</p>}
         {panel === 'scope' && <div className="composer-panel scope-panel">
           {!!researchPapers.length && <label>证据范围<select aria-label="论文上下文" disabled={busy} value={paperId ?? ''} onChange={(event) => onDraft({ ...draft, paperId: event.target.value || undefined, paperEnabled: Boolean(event.target.value) })}>
             <option value="">仅手动引用</option>{researchPapers.map((article) => <option key={article.id} value={article.id}>{article.title}</option>)}

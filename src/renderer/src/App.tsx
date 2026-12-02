@@ -11,7 +11,7 @@ import type { Project, ProjectInput } from '../../shared/projects'
 import { answerMarkdown, workflows, type Workflow } from '../../shared/workflows'
 import type { TurnOptions } from '../../shared/paper-agent'
 import { closeTab, emptyBucket, focusTab, libraryWorkspace, moveTab, normalizeLayout, openTab, pruneLayout, tabKey, type WorkspaceLayout, type WorkspaceTab } from '../../shared/workspaces'
-import type { Settings as Prefs, SidebarTab, TranslationView } from '../../shared/settings'
+import { chatModelIds, type Settings as Prefs, type SidebarTab, type TranslationView } from '../../shared/settings'
 import { api, errorText } from './api'
 import { ChatView, type ArticleIndex, type Draft } from './Chat'
 import { Palette, type Command } from './Palette'
@@ -44,7 +44,7 @@ function catalog(projects: Project[], articles: Article[], chats: ChatSummary[])
 
 export function App() {
   const [settings, setSettings] = useState<Prefs | null>(null)
-  const [secrets, setSecrets] = useState<Secrets>({ mineru: false, deepseek: false, translate: false })
+  const [secrets, setSecrets] = useState<Secrets>({ mineru: false, deepseek: false, tokenhub: false, translate: false })
   const [articles, setArticles] = useState<Article[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [layout, setLayout] = useState<WorkspaceLayout>(() => normalizeLayout(localValue(layoutKey)))
@@ -304,7 +304,7 @@ export function App() {
   const send = (chatId: string, text: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => run(async () => {
     const chat = await api.send(chatId, text, refs, workflow, options)
     acceptReply(chat)
-    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, paperId: options?.paperId, paperEnabled: Boolean(options?.paperId) })
+    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: options?.modelId, paperId: options?.paperId, paperEnabled: Boolean(options?.paperId) })
     void refreshChats()
   })
   const regenerate = (chatId: string) => run(async () => { acceptReply(await api.regenerate(chatId)) })
@@ -481,8 +481,8 @@ export function App() {
   ) : null
   const chatView = (chat: Chat, docked: boolean) => (
     <ChatView key={chat.id} chat={chat} articles={articles} scopedArticleIds={projects.find((row) => row.id === chat.projectId)?.articleIds} contextArticle={docked ? articleId : chat.articleId ?? articleId}
-      backend={settings!.model.backend === 'pi' ? `Pi · ${settings!.model.piModel}` : settings!.model.model}
-      defaultThinking={settings!.model.thinking ? settings!.model.effort : 'off'} onModelSettings={() => { setSettingsSection('model'); setSettingsOpen(true) }} draft={drafts[chat.id] ?? emptyDraft} docked={docked}
+      model={settings!.model} configuredModels={chatModelIds.filter((id) => id === 'pi' ? settings!.model.piEnabled : id === 'tokenhub' ? secrets.tokenhub : secrets.deepseek)}
+      onModelSettings={() => { setSettingsSection('model'); setSettingsOpen(true) }} draft={drafts[chat.id] ?? emptyDraft} docked={docked}
       onDraft={(draft) => setDraft(chat.id, draft)} loadIndex={loadIndex} describe={describe}
       onSend={(text, refs, workflow, options) => send(chat.id, text, refs, workflow, options)} onStop={() => run(() => api.stop(chat.id))} onRegenerate={() => regenerate(chat.id)}
       onOpenSource={(source) => openSource(source, docked ? undefined : chat.id)} onSaveNote={(message) => saveAnswer(message, chat)} />
