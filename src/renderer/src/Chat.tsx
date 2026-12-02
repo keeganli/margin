@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, BookOpen, Brain, Copy, Cpu, FileText, Hash, NotebookPen, RotateCcw, Square, StickyNote, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUp, BookOpen, Brain, Copy, Cpu, FileText, Hash, NotebookPen, Plus, RotateCcw, Square, StickyNote, X } from 'lucide-react'
 import type { Article, ArticleNote } from '../../shared/articles'
 import type { Block } from '../../shared/blocks'
 import { maxRefs, sameRef, type Chat, type ChatMessage, type Reference, type Source } from '../../shared/chat'
@@ -39,6 +39,11 @@ const icons = { article: FileText, block: Hash, note: StickyNote }
 export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThinking, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onSaveNote }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const composer = useRef<HTMLDivElement>(null)
+  const followLatest = useRef(true)
+  const composing = useRef(false)
+  const [panel, setPanel] = useState<'actions' | 'scope' | null>(null)
+  const [expandedRefs, setExpandedRefs] = useState(false)
   const [mention, setMention] = useState<{ query: string; start: number; active: number } | null>(null)
   const [index, setIndex] = useState<Record<string, ArticleIndex | null>>({})
   const [preview, setPreview] = useState<{ draft: Draft; value: ContextPreview } | null>(null)
@@ -76,13 +81,27 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
     return turns
   }, [chat.messages])
 
-  // Keep the newest message in view while it streams, unless the user scrolled up.
-  const last = chat.messages.at(-1)
-  useEffect(() => {
+  // Remember the scroll intent before React grows the transcript or shrinks its viewport.
+  useLayoutEffect(() => {
     const element = list.current
-    if (element && element.scrollHeight - element.scrollTop - element.clientHeight < 160) element.scrollTop = element.scrollHeight
-  }, [last?.content, last?.reasoning, chat.messages.length])
-  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; input.current?.focus() }, [chat.id])
+    if (!element) return
+    const anchor = () => { if (followLatest.current) element.scrollTop = element.scrollHeight }
+    const observer = new ResizeObserver(anchor)
+    observer.observe(element)
+    if (element.firstElementChild) observer.observe(element.firstElementChild)
+    followLatest.current = true
+    anchor()
+    input.current?.focus()
+    return () => observer.disconnect()
+  }, [chat.id])
+  useEffect(() => {
+    if (!panel) return
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !composer.current?.contains(event.target)) setPanel(null)
+    }
+    window.addEventListener('pointerdown', dismiss)
+    return () => window.removeEventListener('pointerdown', dismiss)
+  }, [panel])
 
   const wanted = useMemo(() => {
     if (!mention) return []
@@ -119,6 +138,7 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
 
   const detect = (text: string, caret: number) => {
     const match = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret))
+    if (match) setPanel(null)
     setMention(match ? { query: match[2], start: caret - match[2].length - 1, active: 0 } : null)
   }
   const replaceMention = (replacement: string) => {
@@ -139,19 +159,37 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
     const caret = (mention?.start ?? 0) + option.drill.length + 2
     setTimeout(() => { input.current?.setSelectionRange(caret, caret); setMention({ query: `${option.drill}#`, start: mention?.start ?? 0, active: 0 }) })
   }
+  const addReference = () => {
+    const caret = input.current?.selectionStart ?? draft.text.length
+    const before = draft.text.slice(0, caret)
+    const marker = before && !/\s$/.test(before) ? ' @' : '@'
+    if (draft.text.length + marker.length > 40000 || draft.refs.length >= maxRefs) return
+    const text = before + marker + draft.text.slice(caret)
+    setPanel(null)
+    onDraft({ ...draft, text })
+    detect(text, caret + marker.length)
+    requestAnimationFrame(() => {
+      input.current?.focus()
+      input.current?.setSelectionRange(caret + marker.length, caret + marker.length)
+    })
+  }
   const send = () => {
-    if (!draft.text.trim() || busy || !enoughSources) return
+    if (composing.current || !draft.text.trim() || busy || !enoughSources) return
+    followLatest.current = true
+    if (list.current) list.current.scrollTop = list.current.scrollHeight
     onSend(draft.text, draft.refs, mode, { thinking: draft.thinking, paperId })
+    setPanel(null)
     setMention(null)
+    setExpandedRefs(false)
   }
   const onKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return
+    if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (mention && event.key === 'Escape') { event.preventDefault(); setMention(null); return }
     if (mention && options.length) {
       const option = options[Math.min(mention.active, options.length - 1)]
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setMention({ ...mention, active: (mention.active + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length }); return }
       if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); choose(option); return }
       if (event.key === 'ArrowRight' && option.drill) { event.preventDefault(); drill(option); return }
-      if (event.key === 'Escape') { event.preventDefault(); setMention(null); return }
     }
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() }
   }
@@ -164,7 +202,11 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
 
   return (
     <div className={`chat${docked ? ' docked' : ''}`}>
-      <div className="messages" ref={list} onClick={onListClick}>
+      <div className="messages" ref={list} onClick={onListClick} onScroll={(event) => {
+        const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
+        followLatest.current = scrollHeight - scrollTop - clientHeight < 32
+      }}>
+        <div className="message-column">
         {!chat.messages.length && <div className="chat-empty">
           <div className="expert-icon"><BookOpen size={22} /></div><h2>论文研究导师</h2>
           <p>从方法、公式或证据问起。回答会区分原文、推断与尚未报告的细节。</p>
@@ -211,36 +253,45 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
             )}
           </div>
         })())}
+        </div>
       </div>
-      <div className="composer">
+      <div className="composer" ref={composer} onKeyDown={(event) => {
+        if (event.key === 'Escape' && panel) { setPanel(null); input.current?.focus() }
+      }}>
         <div className="composer-frame">
-        <textarea ref={input} rows={docked ? 2 : 3} value={draft.text} maxLength={40000} placeholder="问一个论文细节，或输入 @ 添加引用…"
-          aria-label="消息" onChange={(e) => { onDraft({ ...draft, text: e.target.value }); detect(e.target.value, e.target.selectionStart) }}
-          onKeyDown={onKey} onClick={(e) => detect(draft.text, e.currentTarget.selectionStart)} onBlur={() => setTimeout(() => setMention(null), 150)} />
-        <div className="workflow-controls composer-toolbar">
-          <button className="composer-model" title="打开模型设置" onClick={onModelSettings}><Cpu size={13} /><span>{backend}</span></button>
-          <label className="composer-thinking" title="请求的思考强度；实际能力由模型决定。"><Brain size={14} /><select aria-label="思考强度" value={draft.thinking ?? 'default'} onChange={(e) => onDraft({ ...draft, thinking: e.target.value as AgentThinking })}>
-            {Object.entries(thinkingOptions).map(([id, label]) => <option key={id} value={id}>{id === 'default' ? `思考 ${thinkingOptions[defaultThinking]}（默认）` : `思考 ${label}`}</option>)}
-          </select></label>
-          <label className="composer-workflow"> <select aria-label="Agent 工作流" value={mode} onChange={(e) => {
-            const workflow = e.target.value as Workflow
-            const text = !draft.text.trim() || draft.text === workflows[mode].prompt ? workflows[workflow].prompt : draft.text
-            onDraft({ ...draft, text, workflow }); input.current?.focus()
-          }}>{Object.entries(workflows).map(([id, item]) => <option key={id} value={id}>{item.label}</option>)}</select></label>
-          <span className="composer-spacer" />
+          <button type="button" className="composer-add" aria-label="引用与回答设置" aria-expanded={panel === 'actions'} onClick={() => { setMention(null); setPanel(panel === 'actions' ? null : 'actions') }}><Plus size={17} /></button>
+          <textarea ref={input} rows={1} value={draft.text} maxLength={40000} placeholder="问论文，或用 @ 添加引用…"
+            aria-label="消息" onChange={(e) => { onDraft({ ...draft, text: e.target.value }); if (!composing.current) detect(e.target.value, e.target.selectionStart) }}
+            onCompositionStart={() => { composing.current = true; setMention(null) }}
+            onCompositionEnd={(e) => { composing.current = false; detect(e.currentTarget.value, e.currentTarget.selectionStart) }}
+            onKeyDown={onKey} onClick={(e) => { setPanel(null); detect(draft.text, e.currentTarget.selectionStart) }} onBlur={() => setMention(null)} />
+          <button type="button" className="composer-model" title={backend + ' · 打开模型设置'} onClick={onModelSettings}><Cpu size={13} /><span>{backend}</span></button>
           {busy ? <button className="send stop" title="停止" onClick={onStop}><Square size={14} /></button>
             : <button className="send" title="发送" disabled={!draft.text.trim() || !enoughSources} onClick={send}><ArrowUp size={16} /></button>}
         </div>
-        </div>
-        <div className="compose-scope context-line">
-          <span title="计入初始提示、引用和最近历史。不含尚未执行的工具结果，不是 token 或剩余容量。">{intent === 'greeting' ? '快速问候，不发送论文或历史' : context?.local ? '本地提示，不联网' : context ? `上下文约 ${context.chars.toLocaleString('zh-CN')} 字符 · 最近 ${context.historyTurns} 轮` : previewFailed === draft ? '上下文暂无法估算' : '计算上下文…'}</span>
-          {!!scopedArticleIds && <label><input type="checkbox" checked={includeLibrary} onChange={(e) => setIncludeLibrary(e.target.checked)} />可引用全库</label>}
-        </div>
-        {!enoughSources && <p className="compose-scope">{mode === 'compare' ? '用 @ 引用至少两篇文章。' : '请用 @ 或在文章里选中原文添加来源。'}</p>}
-        {!!researchPapers.length && <div className="paper-context-controls">
-          <label><BookOpen size={13} />论文上下文 <select aria-label="论文上下文" disabled={busy} value={paperId ?? ''} onChange={(event) => onDraft({ ...draft, paperId: event.target.value || undefined, paperEnabled: Boolean(event.target.value) })}>
-            <option value="">仅手动引用</option>{researchPapers.map((article) => <option key={article.id} value={article.id}>{article.title}</option>)}
+        {panel === 'actions' && <div className="composer-panel">
+          <button type="button" className="composer-reference-action" disabled={draft.refs.length >= maxRefs} onClick={addReference}><Plus size={13} />添加引用 <kbd>@</kbd></button>
+          <label title="请求的思考强度；实际能力由模型决定。">思考强度<select aria-label="思考强度" value={draft.thinking ?? 'default'} onChange={(e) => onDraft({ ...draft, thinking: e.target.value as AgentThinking })}>
+            {Object.entries(thinkingOptions).map(([id, label]) => <option key={id} value={id}>{id === 'default' ? `思考 ${thinkingOptions[defaultThinking]}（默认）` : `思考 ${label}`}</option>)}
           </select></label>
+          <label>回答模式<select aria-label="回答模式" value={mode} onChange={(e) => {
+            const workflow = e.target.value as Workflow
+            const text = !draft.text.trim() || draft.text === workflows[mode].prompt ? workflows[workflow].prompt : draft.text
+            onDraft({ ...draft, text, workflow }); setPanel(null); input.current?.focus()
+          }}>{Object.entries(workflows).map(([id, item]) => <option key={id} value={id}>{item.label}</option>)}</select></label>
+        </div>}
+        <div className="composer-meta">
+          <button className="composer-scope" aria-expanded={panel === 'scope'} onClick={() => { setMention(null); setPanel(panel === 'scope' ? null : 'scope') }}>
+            <BookOpen size={13} /><span>{intent === 'greeting' ? '不附论文' : paperId ? researchPapers.find((article) => article.id === paperId)?.title : '仅手动引用'}</span>
+          </button>
+          {!enoughSources && <span>{mode === 'compare' ? '用 @ 引用至少两篇文章' : '请先添加引用'}</span>}
+        </div>
+        {panel === 'scope' && <div className="composer-panel scope-panel">
+          {!!researchPapers.length && <label>证据范围<select aria-label="论文上下文" disabled={busy} value={paperId ?? ''} onChange={(event) => onDraft({ ...draft, paperId: event.target.value || undefined, paperEnabled: Boolean(event.target.value) })}>
+            <option value="">仅手动引用</option>{researchPapers.map((article) => <option key={article.id} value={article.id}>{article.title}</option>)}
+          </select></label>}
+          <span title="计入初始提示、引用和最近历史。不含尚未执行的工具结果，不是 token 或剩余容量。">{intent === 'greeting' ? '快速问候，不发送论文或历史' : context?.local ? '本地提示，不联网' : context ? `上下文约 ${context.chars.toLocaleString('zh-CN')} 字符 · 最近 ${context.historyTurns} 轮` : previewFailed === draft ? '上下文暂无法估算' : '计算上下文…'}</span>
+          {!!scopedArticleIds && <label className="composer-library"><input type="checkbox" checked={includeLibrary} onChange={(e) => setIncludeLibrary(e.target.checked)} />允许手动引用全库</label>}
           {paperId && intent !== 'greeting' && <p>{verificationRequested(draft.text) ? '本轮会调用只读工具核对这篇论文。' : (context?.added.length ?? 0) > 0 ? `本轮附上 ${context!.added.length} 段原文，与问题一起发送。` : '按问题附上相关原文，不会在聊天前分析整篇论文。'}</p>}
         </div>}
         {mention && (
@@ -258,8 +309,10 @@ export function ChatView({ chat, articles, scopedArticleIds, backend, defaultThi
           </div>
         )}
         {!!draft.refs.length && (
-          <div className="chips">{draft.refs.map((ref, i) => (
-            <span className="chip" key={i}>{describe(ref)}<button title="移除" onClick={() => onDraft({ ...draft, refs: draft.refs.filter((_, j) => j !== i) })}><X size={11} /></button></span>))}</div>
+          <div className="chips composer-refs">{draft.refs.slice(0, expandedRefs ? draft.refs.length : 2).map((ref, i) => (
+            <span className="chip" key={i}><span title={describe(ref)}>{describe(ref)}</span><button title="移除引用" onClick={() => onDraft({ ...draft, refs: draft.refs.filter((_, j) => j !== i) })}><X size={11} /></button></span>))}
+            {draft.refs.length > 2 && <button className="chip" aria-expanded={expandedRefs} onClick={() => setExpandedRefs(!expandedRefs)}>{expandedRefs ? '收起引用' : `另有 ${draft.refs.length - 2} 条引用`}</button>}
+          </div>
         )}
       </div>
     </div>
