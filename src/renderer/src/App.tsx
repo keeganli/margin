@@ -3,6 +3,7 @@ import { ArrowLeft, Download, FileText, Languages, Pause, Play, Library, Link, L
 import 'katex/dist/katex.min.css'
 import type { Article, ArticleContent, ArticleNote, Secrets, Translations } from '../../shared/articles'
 import { buildBlocks } from '../../shared/blocks'
+import { translationPercent } from '../../shared/translate'
 import type { ReadingPosition } from '../../shared/reading-position'
 import { rememberStop, returnStop, type ReadingStop } from '../../shared/reading-history'
 import type { Chat, ChatEvent, ChatMessage, ChatSummary, Reference, Source } from '../../shared/chat'
@@ -466,10 +467,11 @@ export function App() {
 
   const ts = active?.translation
   const translationBadge = !active || active.status !== 'ready' ? null : ts?.status === 'running'
-    ? <button className="trans-badge running" title="停止翻译" onClick={() => run(() => api.cancelTranslation(active.id))}><Pause size={13} />翻译中 {ts.done}/{ts.total}</button>
-    : ts?.status === 'done' ? <span className="trans-badge done" title={`已译为${ts.target}`}><Languages size={13} />已翻译</span>
-    : <button className={`trans-badge${ts?.status === 'failed' ? ' failed' : ''}`} title={ts?.detail ?? (secrets.translate ? '开始翻译' : '请先在设置 → 翻译中填写 API Key')}
-        onClick={() => secrets.translate ? startTranslation(active.id) : setSettingsOpen(true)}><Play size={13} />{ts?.status === 'failed' ? `重试未完成段落 ${ts.done}/${ts.total}` : ts ? `继续翻译 ${ts.done}/${ts.total}` : '翻译'}</button>
+    ? <button className="trans-badge running" title="暂停翻译" onClick={() => run(() => api.cancelTranslation(active.id))}><Pause size={13} />翻译中 {translationPercent(ts)}%</button>
+    : ts && (ts.status === 'done' || ts.status === 'failed')
+      ? <span className="trans-badge" title={`目标语言：${ts.target}`}><Languages size={13} />已译 {translationPercent(ts)}%</span>
+      : <button className="trans-badge" title={secrets.translate ? (ts ? '继续翻译' : '开始翻译') : '请先在设置 → 翻译中填写 API Key'}
+          onClick={() => secrets.translate ? startTranslation(active.id) : setSettingsOpen(true)}><Play size={13} />{ts ? `继续翻译 ${translationPercent(ts)}%` : '翻译'}</button>
   const renameInput = (kind: Rename['kind'], id: string) => rename?.kind === kind && rename.id === id ? (
     <input className="rename" autoFocus value={rename.value} onChange={(e) => setRename({ ...rename, value: e.target.value })}
       onBlur={commitRename} onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRename(null) }} />
@@ -510,7 +512,7 @@ export function App() {
                   {a.status === 'ready' && <button title="重新解析" disabled={a.reparsing} onClick={() => run(async () => { await api.reparse(a.id); await refresh() })}><RefreshCw size={12} /></button>}
                   {!project && <button title="从文库删除" onClick={() => removeArticle(a.id)}><Trash2 size={12} /></button>}
                 </div>
-                {a.status === 'ready' && a.translation && a.translation.status !== 'done' && !a.detail && <small className={a.translation.status}>{a.translation.status === 'running' ? `翻译中 ${a.translation.done}/${a.translation.total}` : a.translation.status === 'failed' ? `翻译未完成：${a.translation.detail ?? ''}` : `翻译已暂停 ${a.translation.done}/${a.translation.total}`}</small>}
+                {a.status === 'ready' && a.translation && a.translation.status !== 'done' && !a.detail && <small>{a.translation.status === 'running' ? '翻译中' : a.translation.status === 'stopped' ? '翻译已暂停' : '已译'} {translationPercent(a.translation)}%</small>}
                 {(a.status !== 'ready' || a.detail) && <small className={a.status}>{statusText[a.status]} {a.detail ?? ''}{a.status === 'failed' && <> <button className="link" onClick={() => run(async () => { await api.retry(a.id); await refresh() })}>重试</button></>}</small>}
               </div>)) : <p className="empty">{project && !projectArticles.length ? '这个项目还没有文章' : articles.length ? '没有匹配的文章' : '导入 PDF 或链接开始阅读'}</p>)}
             {tab === 'chats' && <>
@@ -561,7 +563,6 @@ export function App() {
           </form>
         )}
         {error && <div className="error" role="alert"><span>{error}</span><button onClick={() => setError('')}><X size={13} /></button></div>}
-        {ts?.status === 'failed' && ts.detail && <div className="parsed-note" role="status"><span>翻译未完成：{ts.detail}</span></div>}
         {view.type === 'home' && (
           <div className="blank"><NotebookPen size={28} /><p>从文库选择文章，或导入 PDF / 链接。</p>
             <p className="hint">{secrets.mineru ? `${displayCombo(settings.shortcuts.palette)} 打开命令栏` : '导入前请先在设置 → 解析中填写 MinerU API Key。'}</p></div>

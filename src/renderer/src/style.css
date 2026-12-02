@@ -258,7 +258,7 @@ article.view-parallel { max-width: calc(var(--page) * 1.7 + 48px) }
 /* Header controls */
 .bar .view-switch { -webkit-app-region: no-drag; margin-right: 4px } .bar .view-switch button { padding: 3px 9px; font-size: 12.5px }
 .trans-badge { -webkit-app-region: no-drag; display: flex; gap: 5px; align-items: center; font-size: 12px; padding: 4px 8px; border-radius: 6px; color: var(--muted); white-space: nowrap }
-.trans-badge.running { color: var(--accent); background: var(--accent-soft) } .trans-badge.failed { color: #d0505a } .trans-badge.done { color: var(--muted) }
+.trans-badge.running { color: var(--accent); background: var(--accent-soft) }
 .row small.running { color: var(--accent) } .row small.stopped { color: var(--muted) }
 
 /* Marks: highlight and text colours per theme */

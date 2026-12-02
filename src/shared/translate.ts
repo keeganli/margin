@@ -1,4 +1,11 @@
 import type { Block } from './blocks'
+import type { TranslationState } from './articles'
+
+/** Keep incomplete work below 100%, even when only one block is missing. */
+export function translationPercent({ status, done, total }: TranslationState): number {
+  if (status === 'done') return 100
+  return total > 0 ? Math.max(0, Math.min(99, Math.floor((done / total) * 100))) : 0
+}
 
 /**
  * Pure helpers for article translation: what to translate per block, protecting formulas with
