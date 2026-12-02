@@ -17,7 +17,7 @@
 <p align="center"><sub>不建议安装 0.2.x 旧版本，请使用 0.3.x。</sub></p>
 
 <p align="center">
-  <a href="docs/assets/readme-reader.webp"><img src="docs/assets/readme-reader.webp" alt="Margin 的论文目录和中英双语阅读界面" width="960" /></a>
+  <a href="assets/readme/readme-reader.webp"><img src="assets/readme/readme-reader.webp" alt="Margin 的论文目录和中英双语阅读界面" width="960" /></a>
 </p>
 
 ## 在一个窗口里读懂论文
@@ -28,14 +28,14 @@
       <h3>在段落旁留下想法</h3>
       把 PDF 或公开网页变成可以连续阅读的文章。切换原文、双语或对照视图；在原文上划线，在段落旁记下疑问。下次从批注栏一点，就能回到那段文字。
     </td>
-    <td width="55%" valign="middle"><a href="docs/assets/readme-notes.webp"><img src="docs/assets/readme-notes.webp" alt="在中英双语段落下直接写笔记" width="100%" /></a></td>
+    <td width="55%" valign="middle"><a href="assets/readme/readme-notes.webp"><img src="assets/readme/readme-notes.webp" alt="在中英双语段落下直接写笔记" width="100%" /></a></td>
   </tr>
   <tr>
     <td width="45%" valign="middle">
       <h3>让 Agent 回到原文</h3>
       选中一段提问，或直接说「讲解文章」。可以追问方法、公式和实验结果；回答中的引用可以点回论文，不用来回找证据。可接入腾讯云 TokenHub、DeepSeek 或本机 Pi，在聊天里直接切换已配置模型。
     </td>
-    <td width="55%" valign="middle"><a href="docs/assets/readme-agent.webp"><img src="docs/assets/readme-agent.webp" alt="Margin 研究搭档对话" width="100%" /></a></td>
+    <td width="55%" valign="middle"><a href="assets/readme/readme-agent.webp"><img src="assets/readme/readme-agent.webp" alt="Margin 研究搭档对话" width="100%" /></a></td>
   </tr>
 </table>
 
@@ -60,7 +60,7 @@
    - **DeepSeek（默认）**：在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key，粘贴到 Margin 并保存。保留默认 Base URL `https://api.deepseek.com`，选择 `deepseek-flash` 或 `deepseek-v4-pro`。
    - **本机 Pi**：先在本机安装 Pi，再按设置页提示在终端使用 Margin 的独立授权目录登录模型提供商。用 `pi --list-models` 查看可用模型，在 **Pi 模型** 填写 `provider/model`。Pi 在本机转发；使用云端模型时，随请求发送的文章引用和对话历史仍会发给对应服务商。
 
-见 [安装与校验说明](docs/distribution.md)。
+构建与校验：`npm ci && npm test && npm run dist`，产物在 `release/`。Windows 安装包需在 macOS 上交叉构建，或在 Windows 机器上运行 `npm run dist:win`。
 
 ## 版本记录
 
@@ -85,6 +85,6 @@
 
 完整记录见 **设置 → 更新日志**。
 
-[问题与建议](https://github.com/keeganli/margin/issues) · [从源码构建](docs/distribution.md#构建) · [设计说明](docs/project-agent-design.md)
+[问题与建议](https://github.com/keeganli/margin/issues)
 
 Margin 采用 [MIT 许可证](LICENSE)。示例截图中的论文文字与第三方依赖沿用各自的权利与许可。
