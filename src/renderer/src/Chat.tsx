@@ -7,16 +7,23 @@ import { answerMarkdown, minArticles, streamingText, unpackAnswer, workflows, ty
 import { chatModelLabel, selectedChatModel, type ChatModelId, type Settings } from '../../shared/settings'
 import { thinkingOptions, type AgentThinking, type ContextPreview, type TurnOptions } from '../../shared/paper-agent'
 import { api } from './api'
-import { agentIntent, verificationRequested } from '../../shared/agent-intent'
+import { agentIntent } from '../../shared/agent-intent'
 import { renderMessage } from './render'
+import { researchPartner } from '../../shared/research-partner'
+import type { PartnerPreferences, Project } from '../../shared/projects'
+import { PartnerPanel } from './PartnerPanel'
 
-export type Draft = { text: string; refs: Reference[]; workflow?: Workflow; thinking?: AgentThinking; modelId?: ChatModelId; tokenHubModel?: string; paperId?: string; paperEnabled?: boolean }
+export type Draft = { text: string; refs: Reference[]; workflow?: Workflow; thinking?: AgentThinking; modelId?: ChatModelId; tokenHubModel?: string; paperId?: string; focusBlockId?: string; paperEnabled?: boolean }
 export type ArticleIndex = { blocks: Block[]; notes: ArticleNote[] }
 type Option = { key: string; icon: 'article' | 'block' | 'note'; title: string; detail?: string; ref: Reference; drill?: string }
 type Props = {
   chat: Chat
   articles: Article[]
   scopedArticleIds?: string[]
+  project?: Project
+  partner: PartnerPreferences
+  onSavePartner: (next: PartnerPreferences) => Promise<unknown>
+  onRemember: (text: string) => Promise<unknown>
   model: Settings['model']
   configuredModels: readonly ChatModelId[]
   tokenHubModels: readonly string[]
@@ -32,13 +39,14 @@ type Props = {
   onStop: () => void
   onRegenerate: () => void
   onOpenSource: (source: Source) => void
+  onOpenPdf: (source: Source) => void
   onSaveNote: (message: ChatMessage, sources: Source[]) => void
 }
 
 const clip = (text: string, n: number) => text.length > n ? `${text.slice(0, n)}…` : text
 const icons = { article: FileText, block: Hash, note: StickyNote }
 
-export function ChatView({ chat, articles, scopedArticleIds, model, configuredModels, tokenHubModels, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onSaveNote }: Props) {
+export function ChatView({ chat, articles, scopedArticleIds, project, partner, onSavePartner, onRemember, model, configuredModels, tokenHubModels, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onOpenPdf, onSaveNote }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLDivElement>(null)
@@ -57,14 +65,13 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const [previewFailed, setPreviewFailed] = useState<Draft | null>(null)
   const busy = chat.messages.some((m) => m.pending)
   const sourcesById = useMemo(() => new Map(chat.messages.flatMap((m) => m.sources ?? []).map((s) => [s.id, s])), [chat.messages])
-  const [includeLibrary, setIncludeLibrary] = useState(false)
-  const ready = articles.filter((a) => a.status === 'ready' && (includeLibrary || !scopedArticleIds || scopedArticleIds.includes(a.id)))
+  const ready = articles.filter((a) => a.status === 'ready' && (!scopedArticleIds || scopedArticleIds.includes(a.id)))
   const contextArticle = ready.some((article) => article.id === preferredArticle) ? preferredArticle : null
   const mode = draft.workflow ?? 'ask'
   const researchPapers = ready.filter((article) => !scopedArticleIds || scopedArticleIds.includes(article.id))
   const filteredPapers = researchPapers.filter((article) => article.title.toLowerCase().includes(paperQuery.trim().toLowerCase()))
   const priorTurn = chat.messages.findLast((row) => row.role === 'user')?.options
-  const priorBinding = chat.messages.findLast((row) => row.role === 'user' && agentIntent(row.content) !== 'greeting')?.options?.paperId
+  const priorScope = chat.messages.findLast((row) => row.role === 'user' && agentIntent(row.content) !== 'greeting')?.options
   const modelId = draft.modelId ?? priorTurn?.modelId ?? selectedChatModel(model)
   const modelOverride = draft.modelId ?? priorTurn?.modelId ?? (configuredModels.includes(modelId) ? modelId : undefined)
   const tokenHubModel = modelId === 'tokenhub' ? (draft.modelId ? draft.tokenHubModel : priorTurn?.tokenHubModel) ?? model.tokenHubModel : undefined
@@ -72,10 +79,13 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const tokenHubChoices = [...new Set([model.tokenHubModel, ...(tokenHubModel ? [tokenHubModel] : []), ...tokenHubModels])]
   const matchesModel = (label: string) => label.toLowerCase().includes(modelQuery.trim().toLowerCase())
   const defaultThinking = model.thinking ? model.effort : 'off'
-  const implicitPaper = priorBinding ?? contextArticle
-  const automatic = draft.paperEnabled !== false && researchPapers.some((article) => article.id === implicitPaper) && !draft.refs.some((ref) => ref.kind === 'quote') ? implicitPaper : null
+  const implicitPaper = priorScope?.paperId ?? contextArticle
+  const manualEvidence = draft.paperEnabled === false || (draft.paperEnabled === undefined && priorScope?.manualEvidence)
+  const automatic = !manualEvidence && researchPapers.some((article) => article.id === implicitPaper) && !draft.refs.some((ref) => ref.kind === 'quote') ? implicitPaper : null
+  const pdfArticles = new Set(researchPapers.filter((paper) => paper.source === 'pdf').map((paper) => paper.id))
   const paperId = researchPapers.some((article) => article.id === draft.paperId) ? draft.paperId : automatic ?? undefined
-  const turnOptions: TurnOptions = { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, modelId: modelOverride, tokenHubModel }
+  const focusBlockId = paperId ? draft.focusBlockId ?? (draft.paperEnabled === undefined && priorScope?.paperId === paperId ? priorScope.focusBlockId : undefined) : undefined
+  const turnOptions: TurnOptions = { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, focusBlockId, manualEvidence: manualEvidence ? true : undefined, modelId: modelOverride, tokenHubModel }
   const context = busy ? preview?.value ?? null : preview?.draft === draft ? preview.value : null
   useEffect(() => {
     if (busy) return
@@ -85,7 +95,7 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
         .then((value) => { if (active) setPreview({ draft, value }) }).catch(() => { if (active) setPreviewFailed(draft) })
     }, 240)
     return () => { active = false; clearTimeout(timer) }
-  }, [chat.id, chat.messages.length, draft, busy, model, modelId, modelOverride, tokenHubModel, paperId, articles.find((article) => article.id === paperId)?.reparsing])
+  }, [chat.id, chat.messages.length, draft, busy, model, modelId, modelOverride, tokenHubModel, paperId, focusBlockId, manualEvidence, partner, project?.memory, articles.find((article) => article.id === paperId)?.reparsing])
   const intent = agentIntent(draft.text)
   const enoughSources = intent === 'greeting' || new Set(draft.refs.map((ref) => ref.articleId)).size >= minArticles(mode)
   const turnByMessage = useMemo(() => {
@@ -212,7 +222,7 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   }
   const choosePaper = (id?: string) => {
     if (busy) return
-    onDraft({ ...draft, paperId: id, paperEnabled: Boolean(id) })
+    onDraft({ ...draft, paperId: id, paperEnabled: Boolean(id), focusBlockId: undefined })
     closeScope(true)
   }
   const chooseModel = (id: ChatModelId, hubId?: string) => {
@@ -240,21 +250,25 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
 
   return (
     <div className={`chat${docked ? ' docked' : ''}`}>
+      <PartnerPanel key={project?.id ?? 'library'} project={project} preferences={partner} onSave={onSavePartner} onRemember={onRemember} />
       <div className="messages" ref={list} onClick={onListClick} onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
         followLatest.current = scrollHeight - scrollTop - clientHeight < 32
       }}>
         <div className="message-column">
         {!chat.messages.length && <div className="chat-empty">
-          <div className="expert-icon"><BookOpen size={22} /></div><h2>论文研究导师</h2>
+          <div className="expert-icon"><BookOpen size={22} /></div><h2>{researchPartner.name}</h2>
           <p>从方法、公式或证据问起。回答会区分原文、推断与尚未报告的细节。</p>
-          <p className="hint">选一篇论文就能问「讲解文章」，也可以用 <kbd>@</kbd> 手动引用。明确说「核对原文」才会使用查证工具。</p>
+          <p className="hint">选一篇论文就能问「讲解文章」，也可以用 <kbd>@</kbd> 手动引用。可点开搭档名称，了解并授权整篇阅读。</p>
           {paperId && <button type="button" className="overview-starter" onClick={() => { onDraft({ ...draft, text: '讲解文章', workflow: 'ask' }); input.current?.focus() }}>讲解文章</button>}
         </div>}
         {chat.messages.map((message) => message.role === 'user' ? (
           <div className="msg user" key={message.id}>
-            {!!message.sources?.length && <div className="chips">{message.sources.map((s) => (
-              <button key={s.id} className="chip" title={s.truncated ? '本轮只发送了节选，点击查看原文' : '打开来源'} onClick={() => onOpenSource(s)}><b>{s.id}</b>{s.label}{s.truncated ? ' · 节选' : ''}</button>))}</div>}
+            {(() => {
+              const automatic = new Set(message.reading?.sources.map((source) => source.id))
+              const visible = message.sources?.filter((source) => !automatic.has(source.id)) ?? []
+              return visible.length > 0 && <div className="chips">{visible.map((s) => <button key={s.id} className="chip" title={s.truncated ? '本轮只发送了节选，点击查看原文' : '打开来源'} onClick={() => onOpenSource(s)}><b>{s.id}</b>{s.label}{s.truncated ? ' · 节选' : ''}</button>)}</div>
+            })()}
             <div className="text">{message.content}</div>
           </div>
         ) : (() => {
@@ -265,6 +279,14 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
           return <div className="msg assistant" key={message.id}>
             {message.modelLabel && <div className="model-label">{message.modelLabel}</div>}
             {message.pending && message.activity && <div role="status" className="research-trace">{message.activity}</div>}
+            {turn?.reading && <details className="research-trace reading-receipt">
+              <summary>{message.error ? '阅读请求未完成' : turn.reading.inputTokens ? (turn.reading.mode === 'full' ? '已发送整篇解析正文' : `${turn.reading.mode === 'nearby' ? '已发送同节邻近原文' : '已发送正文节选'} · ${turn.reading.requestedSourceIds?.length ?? turn.reading.sources.length} 个补充块`) : '补读记录 · 最终请求未发出'}</summary>
+              <p>{turn.reading.title} · 解析版本 {turn.reading.revision.slice(0, 8)} · {turn.reading.totalBlocks} 个解析块</p>
+              <p>{turn.reading.inputTokens.toLocaleString('zh-CN')} 估算输入 token · 补读 {turn.reading.extraCalls} 次{turn.reading.plannerTokens > 0 ? `（额外约 ${turn.reading.plannerTokens.toLocaleString('zh-CN')} token）` : ''}{turn.reading.firstTextMs !== undefined ? ` · 首字 ${(turn.reading.firstTextMs / 1000).toFixed(1)} 秒` : ''}</p>
+              <p>仅发送解析文字和图表的可用文字，未发送原 PDF 图像。{turn.reading.missingAssets ? ` 本地有 ${turn.reading.missingAssets} 个图块缺少图像。` : ''}{turn.reading.missingPages.length ? ` 解析块未覆盖页：${turn.reading.missingPages.join('、')}。` : !turn.reading.pagesKnown ? '解析未提供页码。' : ''}</p>
+              {!!turn.reading.notices.length && <ul>{turn.reading.notices.map((notice, index) => <li key={index}>{notice}</li>)}</ul>}
+              <div className="chips">{turn.reading.sources.filter((source) => !turn.reading?.requestedSourceIds || turn.reading.requestedSourceIds.includes(source.id)).map((source) => <span key={source.id} className="receipt-source"><button type="button" className="chip" title="定位到阅读器原文" onClick={() => onOpenSource(source)}><b>{source.id}</b>{source.label}</button>{source.page && pdfArticles.has(source.ref.articleId) ? <button type="button" className="chip" onClick={() => onOpenPdf(source)}>PDF 第 {source.page} 页</button> : null}</span>)}</div>
+            </details>}
             {!!message.researchSteps?.length && <details className="research-trace"><summary>查证过程</summary><ul>{message.researchSteps.map((label) => <li key={label}>{label}</li>)}</ul></details>}
             {message.reasoning && !turn?.options?.paperId && (
               <details className="reasoning" open={message.pending && !message.content}>
@@ -305,13 +327,14 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
           <div className="composer-toolbar">
             <button type="button" className="composer-add" aria-label="引用与回答设置" aria-expanded={panel === 'actions'} onClick={() => { setMention(null); setPanel(panel === 'actions' ? null : 'actions') }}><Plus size={17} /></button>
             <button ref={scopeButton} type="button" className="composer-scope" aria-label="证据范围" aria-haspopup="dialog" aria-expanded={panel === 'scope'} onClick={() => { setMention(null); setPaperQuery(''); setPanel('scope') }}>
-              <BookOpen size={13} /><span>{intent === 'greeting' ? '不附论文' : paperId ? researchPapers.find((article) => article.id === paperId)?.title : '仅手动引用'}</span>
+              <BookOpen size={13} /><span>{intent === 'greeting' ? '不附论文' : focusBlockId ? '选段及同节上下文' : paperId ? researchPapers.find((article) => article.id === paperId)?.title : '仅手动引用'}</span>
             </button>
             <button type="button" className="composer-model" aria-label={`切换模型：${currentModelLabel}`} aria-expanded={panel === 'model'} title={currentModelLabel} disabled={busy} onClick={() => { setMention(null); setModelQuery(''); setPanel(panel === 'model' ? null : 'model') }}><Cpu size={13} /><span>{currentModelLabel}</span></button>
             {busy ? <button className="send stop" title="停止" onClick={onStop}><Square size={14} /></button>
               : <button className="send" title="发送" disabled={!draft.text.trim() || !enoughSources} onClick={send}><ArrowUp size={16} /></button>}
           </div>
         </div>
+        {paperId && !focusBlockId && !partner.wholePaperConsent && !busy && intent !== 'greeting' && <p className="chat-disclosure">目前只按问题发送节选。开启整篇阅读后，所选模型服务商可能收到整篇解析文字；可在搭档面板授权。</p>}
         {panel === 'model' && <div className="composer-panel composer-model-panel" role="group" aria-label="已配置模型">
           {configuredModels.length === 0 && <p>尚未配置聊天模型。</p>}
           {configuredModels.includes('tokenhub') && tokenHubChoices.length > 5 && <input type="search" value={modelQuery} placeholder="搜索模型…" aria-label="搜索模型" onChange={(event) => setModelQuery(event.target.value)} />}
@@ -364,15 +387,18 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
             <Hash size={16} /><span>仅手动引用</span>{!paperId && <small>当前</small>}
           </button>
           <div className="paper-picker-list" role="group" aria-label="可选论文">
-            {filteredPapers.map((article) => <button type="button" className="paper-choice" key={article.id} aria-pressed={article.id === paperId} disabled={busy} onClick={() => choosePaper(article.id)}>
-              <FileText size={16} /><span>{article.title}</span>{article.id === paperId && <small>当前</small>}
+            {filteredPapers.map((article) => <button type="button" className="paper-choice" key={article.id} aria-pressed={article.id === paperId && !focusBlockId} disabled={busy} onClick={() => choosePaper(article.id)}>
+              <FileText size={16} /><span>{article.title}</span>{article.id === paperId && <small>{focusBlockId ? '切到论文范围' : '当前'}</small>}
             </button>)}
             {!filteredPapers.length && <p className="paper-picker-empty">{researchPapers.length ? '没有匹配的论文。' : '这里还没有已解析的论文。'}</p>}
           </div>
           <footer>
             <p title="计入初始提示、引用和最近历史。不含尚未执行的工具结果，不是 token 或剩余容量。">{busy ? '回答生成中，完成后可以切换论文。' : intent === 'greeting' ? '快速问候，不发送论文或历史。' : context?.local ? '本地提示，不联网。' : context ? `上下文约 ${context.chars.toLocaleString('zh-CN')} 字符 · 最近 ${context.historyTurns} 轮` : previewFailed === draft ? '上下文暂无法估算。' : '计算上下文…'}</p>
-            {paperId && intent !== 'greeting' && !busy && <p>{verificationRequested(draft.text) ? '本轮会调用只读工具核对这篇论文。' : context?.added.length ? `本轮附上 ${context.added.length} 段原文。` : '按问题附上相关原文，不会默认发送整篇。'}</p>}
-            {!!scopedArticleIds && <label><input type="checkbox" checked={includeLibrary} onChange={(event) => setIncludeLibrary(event.target.checked)} />允许用 @ 手动引用全库</label>}
+            {paperId && intent !== 'greeting' && !busy && <>
+              <p>{context?.reading === 'full' ? '预算允许，本轮将发送整篇解析正文。' : context?.reading === 'nearby' ? '本轮附上选段与同小节相邻原文，不扩到整篇。' : context?.reading === 'sections' ? (context.maySupplement ? '先附正文节选；本地未定位时再补读。' : '直接附上相关原文和少量其他章节的节选。') : context?.added.length ? `本轮初始附上 ${context.added.length} 段原文。` : '按问题附上相关原文。'}</p>
+              {context?.budget !== undefined && <p>估算输入 {context.tokens?.toLocaleString('zh-CN')} / {context.budget.toLocaleString('zh-CN')} token，不含后续补读。</p>}
+              {!focusBlockId && !partner.wholePaperConsent && <p>整篇阅读未授权。可在「Margin 研究搭档」面板了解发送范围并开启。</p>}
+            </>}
           </footer>
         </div>
       </dialog>}

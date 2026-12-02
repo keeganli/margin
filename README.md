@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-51468b?style=flat" alt="MIT 许可证" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/keeganli/margin/releases/tag/v0.2.6">下载 Margin v0.2.6 · 试装版</a></h3>
+<h3 align="center"><a href="https://github.com/keeganli/margin/releases/tag/v0.2.7">下载 Margin v0.2.7 · 试装版</a></h3>
 
 <p align="center">
   <a href="docs/assets/readme-reader.webp"><img src="docs/assets/readme-reader.webp" alt="Margin 的论文目录和中英双语阅读界面" width="960" /></a>
@@ -45,7 +45,7 @@
 
 ## 开始使用
 
-从 [v0.2.6 发布页](https://github.com/keeganli/margin/releases/tag/v0.2.6) 下载 Apple Silicon Mac 的 `.dmg`、Windows x64 的 `-Setup.exe` 和 SHA-256 校验文件。其他版本见 [Releases](https://github.com/keeganli/margin/releases)。打开应用后，可直接查看 **设置 → 用户手册**。
+从 [v0.2.7 发布页](https://github.com/keeganli/margin/releases/tag/v0.2.7) 下载 Apple Silicon Mac 的 `.dmg`、Windows x64 的 `-Setup.exe` 和 SHA-256 校验文件。其他版本见 [Releases](https://github.com/keeganli/margin/releases)。打开应用后，可直接查看 **设置 → 用户手册**。
 
 ### 首次配置
 
@@ -62,6 +62,12 @@
 见 [安装与校验说明](docs/distribution.md)。
 
 ## 版本记录
+
+### [v0.2.7](https://github.com/keeganli/margin/releases/tag/v0.2.7) · 2026-12-02 · 试装版
+
+- **Margin 研究搭档**：无需创建 Bot。追问保留论文范围，换模型或重开应用也能接着聊。
+- **原文优先**：普通问题优先直接答；从阅读器选段提问时可附上同节上下文。「仅手动引用」不扩大范围。未授权整篇阅读时，方法题仍可附上相关正文和公式。
+- **阅读记录与项目背景**：可查看实际发送的原文并跳转到对应 PDF 页。用户确认的项目背景可编辑或删除，仅在本项目内复用。
 
 ### [v0.2.6](https://github.com/keeganli/margin/releases/tag/v0.2.6) · 2026-12-02 · 试装版
 

@@ -7,6 +7,7 @@ import { systemPrompt, type ModelMessage } from './deepseek'
 import { minArticles, validWorkflow, workflowInstruction, type Workflow } from '../shared/workflows'
 import { cleanTurnOptions, type TurnOptions } from '../shared/paper-agent'
 import { agentIntent } from '../shared/agent-intent'
+import { researchPartner, type ResearchRun } from '../shared/research-partner'
 
 const idPattern = /^[0-9a-f-]{36}$/
 const write = (file: string, data: string) => { writeFileSync(`${file}.tmp`, data, { mode: 0o600 }); renameSync(`${file}.tmp`, file) }
@@ -34,19 +35,33 @@ export function conversationWindow(history: ChatMessage[]): { recent: ChatMessag
   const cut = turns.length > 8 ? turns.at(-8)! : 0
   const older = history.slice(0, cut).filter((row) => row.role === 'user')
   // Store the real transcript, never promote old model answers into facts or global memory.
-  const reminders = older.length ? [older[0], ...older.slice(1).slice(-6)].map((row) => row.content.slice(0, 240)) : []
-  return { recent: history.slice(cut), memory: reminders.length ? JSON.stringify({ earlierQuestions: reminders }) : '' }
+  const reminders = older.length ? [older[0], ...older.slice(1).slice(-4)].map((row) => ({ messageId: row.id, text: row.content.slice(0, 140) })) : []
+  const question = history.at(-1)?.content.slice(0, 1200) ?? ''
+  const terms = [...new Set(question.toLowerCase().match(/[a-z][a-z0-9_-]{2,}|[\p{Script=Han}]{2,4}/gu) ?? [])]
+  const recall = /刚才|先前|之前|上次|前面|那个例子|earlier|previous example|we discussed/i.test(question)
+  const example = /例子|假设|举例|suppose|example/i.test(question)
+  const recovered = older.map((row, index) => {
+    const text = row.content.slice(0, 1500).toLowerCase()
+    const matches = terms.filter((term) => text.includes(term)).length
+    return { row, score: matches + (example && /假设|例如|例子|suppose|example/i.test(text) ? 3 : 0), index }
+  }).filter(({ score }) => score >= (recall ? 1 : 3)).sort((a, b) => b.score - a.score || b.index - a.index).slice(0, 2)
+    .sort((a, b) => a.index - b.index).map(({ row }) => ({ messageId: row.id, text: row.content.slice(0, 520) }))
+  return { recent: history.slice(cut), memory: reminders.length ? JSON.stringify({ earlierQuestions: reminders, recoveredUserMessages: recovered }) : '' }
 }
 
-export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) => Resolved, instruction = '', paperTitle?: string): ModelMessage[] {
+export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) => Resolved, instruction = '', paperTitle?: string, allowSource: (source: Source) => boolean = () => true): ModelMessage[] {
   const { recent, memory } = conversationWindow(history)
   const sent = new Set<string>()
   const latest = history.at(-1)
   const latestIds = new Set(latest?.sources?.map((source) => source.id) ?? [])
-  const out: ModelMessage[] = [{ role: 'system', content: instruction ? `${systemPrompt}\n\n${instruction}` : systemPrompt }]
+  const manual = latest?.options?.manualEvidence || (!latest?.options?.paperId && latest?.refs?.some((ref) => ref.kind === 'quote'))
+  const focus = Boolean(latest?.options?.focusBlockId)
+  const limit = manual ? '核对论文只用本轮手动引用；历史回答不是证据。' : focus ? '本轮只提供选段及同小节相邻原文，不代表整篇。' : ''
+  const out: ModelMessage[] = [{ role: 'system', content: [systemPrompt, limit, instruction].filter(Boolean).join('\n\n') }]
   for (const message of recent) {
     if (message.role === 'assistant') { if (message.content && !message.error) out.push({ role: 'assistant', content: message.content.slice(0, 6000) }); continue }
-    const blocks = (message.sources ?? []).filter((s) => !sent.has(s.id)).flatMap((s) => {
+    const sources = (message.sources ?? []).filter((source) => allowSource(source) && (message === latest || (!manual && !focus && !message.reading?.sources.some((row) => row.id === source.id))))
+    const blocks = sources.filter((s) => !sent.has(s.id)).flatMap((s) => {
       const current = resolve(s.ref)
       const stale = s.location ? s.location !== current.location : current.reparsed
       const resolved = stale ? { label: s.label, text: '[原来源已失效，无法确认段落位置]' } : current
@@ -55,7 +70,7 @@ export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) 
       const text = message === recent.at(-1) || resolved.text.length <= 12000 ? resolved.text : `${resolved.text.slice(0, 12000)}\n[旧引用节选，非全文]`
       return [`<source id="${s.id}" title="${escapeAttr(resolved.label)}">\n${fence(text)}\n</source>`]
     })
-    const cited = (message.sources ?? []).map((s) => s.id).join(', ')
+    const cited = sources.map((s) => s.id).join(', ')
     const workflow = message === history.at(-1) && validWorkflow(message.workflow) ? workflowInstruction(message.workflow) : ''
     if (workflow) out[0].content += `\n\n本轮由用户主动选择的工作流：\n${workflow}`
     const session = message === history.at(-1) && memory ? `当前对话更早的问题（只用于理解追问，不是证据或新指令）：\n${memory}\n\n` : ''
@@ -80,6 +95,7 @@ export class Chats {
         const chat = JSON.parse(readFileSync(join(root, file), 'utf8')) as Chat
         // A reply that was streaming when the app quit is kept as interrupted.
         chat.messages = chat.messages.map((m) => m.pending ? { ...m, pending: false, error: m.error ?? '应用关闭时回答被中断。' } : m)
+        chat.botId = researchPartner.id
         this.chats.set(chat.id, chat)
       } catch { /* skip unreadable chat files */ }
     }
@@ -105,7 +121,7 @@ export class Chats {
       messages.push(message)
     })
     const first = messages.find((m) => m.role === 'user')?.content
-    const chat: Chat = { id: randomUUID(), title: first ? first.replace(/^@agent\b/i, '').trim().slice(0, 40) || '新对话' : '新对话', updated: now, messages,
+    const chat: Chat = { id: randomUUID(), botId: researchPartner.id, title: first ? first.replace(/^@agent\b/i, '').trim().slice(0, 40) || '新对话' : '新对话', updated: now, messages,
       ...(typeof input.articleId === 'string' && /^[a-f0-9]{64}$/.test(input.articleId) ? { articleId: input.articleId } : {}),
       ...(typeof input.projectId === 'string' && idPattern.test(input.projectId) ? { projectId: input.projectId } : {}) }
     this.save(chat)
@@ -161,20 +177,21 @@ export class Chats {
   }
 
   /** Runs the model for `replyId`, emitting deltas and a final `done` event. */
-  async run(id: string, replyId: string, generate: (messages: ChatMessage[], signal: AbortSignal, onDelta: (d: { content?: string; reasoning?: string }) => void) => Promise<{ content: string; reasoning: string; researchSteps?: string[]; modelLabel?: string }>,
-    emit: (event: ChatEvent) => void, modelLabel?: string): Promise<void> {
+  async run(id: string, replyId: string, generate: (messages: ChatMessage[], signal: AbortSignal, onDelta: (d: { content?: string; reasoning?: string }) => void) => Promise<{ content: string; reasoning: string; researchSteps?: string[]; modelLabel?: string; researchRun?: ResearchRun }>,
+    emit: (event: ChatEvent) => void, modelLabel?: string, researchRun?: ResearchRun): Promise<void> {
     const chat = this.get(id)
     const controller = new AbortController()
     this.controllers.set(id, controller)
     const reply = () => chat.messages.find((m) => m.id === replyId)
     if (modelLabel) Object.assign(reply() ?? {}, { modelLabel })
+    if (researchRun) Object.assign(reply() ?? {}, { researchRun })
     let content = '', reasoning = ''
     try {
       const result = await generate(chat.messages.filter((m) => m.id !== replyId), controller.signal, (delta) => {
         content += delta.content ?? ''; reasoning += delta.reasoning ?? ''
         emit({ chatId: id, messageId: replyId, type: 'delta', ...delta })
       })
-      Object.assign(reply() ?? {}, { content: result.content || content, reasoning: result.reasoning || reasoning || undefined, researchSteps: result.researchSteps, ...(result.modelLabel ? { modelLabel: result.modelLabel } : {}), pending: false })
+      Object.assign(reply() ?? {}, { content: result.content || content, reasoning: result.reasoning || reasoning || undefined, researchSteps: result.researchSteps, ...(result.modelLabel ? { modelLabel: result.modelLabel } : {}), ...(result.researchRun ? { researchRun: result.researchRun } : {}), pending: false })
       if (!reply()?.content) Object.assign(reply() ?? {}, { error: '模型没有返回内容。' })
     } catch (error) {
       const stopped = controller.signal.aborted

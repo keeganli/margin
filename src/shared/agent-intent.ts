@@ -17,11 +17,4 @@ export function greetingReply(text: string): string {
 
 export const verificationRequested = (text: string): boolean => /(?:^|[，。！？；])\s*(?:请|帮我|麻烦|再)*(?:核对|查证|查阅(?:原文|论文)|检索(?:原文|论文)|查(?:找|一下|一查)(?:原文|文中|论文))|^\s*(?:please\s+)?(?:verify|check|look up)\s+(?:this in )?(?:the|this)\s+(?:original text|paper)/i.test(text)
 
-export const paperAccessInstruction = '用户在确认论文上下文。根据本轮实际附上的来源，简短说明能看到哪篇论文、收到的是哪些可引用片段；不要把已选中论文或只收到片段说成已读完整 PDF。如果没有可用片段，明确说明没有收到正文。'
-
-export const overviewInstruction = [
-  '任务：给初读者讲明白这篇论文，不是拼接原句或仅复述摘要。开头用一两句说清研究问题和论文最重要的发现。',
-  '按「为什么做 → 怎么做 → 什么结果支持结论 → 哪些还不能确定」展开。讲清一个关键设计与它解决的实际困难，解释陌生术语，尽可能用一个直观例子或与基线对比。例子必须明确是你为教学添加的，不是原文实验。',
-  '说到真实方法、数值、结果和局限，要就近引用本轮原文 [S1] 等；不要用引用装饰没有证据的句子。只收到部分章节或图表文字时，缺哪部分就明确指出；看不到图像就不声称看过。',
-  '不要列空泛标题，不要把必要信息推给读者。默认结构清晰、直接作答；结尾可给一条最值得接着读的线索。',
-].join('\n')
+export const paperAccessInstruction = '简短说明选了哪篇论文、本轮实际收到哪些正文；没收到就直说。'
