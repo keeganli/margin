@@ -12,7 +12,7 @@ import { Projects } from './projects'
 import { piAgentDir, piStream } from './pi'
 import { relevantBlocks } from './paper-agent'
 import { overviewEvidence } from './overview-evidence'
-import { agentIntent, greetingReply, overviewInstruction, paperAccessInstruction, verificationRequested, type AgentIntent } from '../shared/agent-intent'
+import { agentIntent, greetingReply, paperAccessInstruction, verificationRequested, type AgentIntent } from '../shared/agent-intent'
 import { boundedWire, documentTurn } from './document-turn'
 import { inputBudget, readingAction, readingProtocol, wireTokens } from './paper-reading'
 import { runResearchTools } from './research-tools'
@@ -126,9 +126,8 @@ else {
     }
     const selectPaperReply = '请先在输入框的「证据范围」里选择一篇论文，或者在阅读该论文时打开侧边对话。'
     const instructionFor = (intent: AgentIntent, paperId?: string, hasSources = false) => {
-      if (intent === 'overview') return overviewInstruction
       if (intent === 'paper-access') return paperAccessInstruction
-      return paperId && !hasSources ? '本轮已选中论文，但没有找到与问题匹配的原文段落。不要说未选择论文，也不要假装已经读过正文。可以提供一般解释，并明确区分它与未经原文核实的论文结论。' : ''
+      return paperId && !hasSources ? '已选论文，但没有找到与问题匹配的原文段落。不要把一般解释当成论文结论。' : ''
     }
     const turnMessages = (chat: Chat, messages: ChatMessage[], intent: AgentIntent, resolve: ReturnType<typeof turnResolver>, paperId?: string, navigation = '') => {
       const allowed = allowedArticles(chat.projectId)
@@ -235,8 +234,7 @@ else {
               const evidence = await runResearchTools({ id: paperId, title: articles.title(paperId), blocks: articles.blocks(paperId), question: last.content, explicit: pinned, limit: cap },
                 async (input, task) => {
                   if (!permittedPaper(chat, paperId)) throw new Error('论文已不可用。')
-                  const [protocol, ...context] = input
-                  return (await generate({ ...config, thinking: false }, [{ ...protocol, content: `${researchPartner.prompt}\n\n${protocol.content}` }, ...context], task, () => {}, 256)).content
+                  return (await generate({ ...config, thinking: false }, input, task, () => {}, 256)).content
                 }, AbortSignal.any([signal, deadline]), () => {})
               if (permittedPaper(chat, paperId)) chats.addEvidence(messages, evidence, resolve)
             } catch (error) { if (!deadline.aborted || signal.aborted) throw error }
@@ -263,7 +261,7 @@ else {
             signal.throwIfAborted()
             checkScope()
             const planner = wire(document.navigation + (status ? `\n上一次补读：${status}` : ''))
-            planner[0] = { role: 'system', content: `${researchPartner.prompt}\n\n${readingProtocol}` }
+            planner[0] = { role: 'system', content: readingProtocol }
             const plan = boundedWire(planner, budget)
             if (wireTokens(plan) > budget || deadline.aborted) break
             progress('正在补读相关小节…')
@@ -293,7 +291,7 @@ else {
         }
         progress(intent === 'overview' ? '正在根据论文原文撰写讲解…' : '正在等待模型回答…')
         const readingNotes = steps.length ? `\n\n应用补读结果（只能说明本次解析/读取覆盖了什么）：${JSON.stringify(steps).slice(0, 500)}` : ''
-        const history = wire(document ? document.navigation + readingNotes : undefined)
+        const history = wire(document ? readingNotes.trim() : undefined)
         const tokens = wireTokens(history)
         if (tokens > budget) throw new Error('本轮问题和引用超过此模型的上下文预算。请缩短问题或减少手动引用。')
         if (document) {
@@ -528,7 +526,7 @@ else {
       const greeting = context.intent === 'greeting'
       const message = chats.draft(chat, content, greeting ? [] : refs, resolve, greeting ? 'ask' : workflow, context.options, context.added)
       const assembled = assembleTurn(chat, [...previous, message], context.intent, modelConfig(context.options), context.options.paperId)
-      const wire = assembled.wire(assembled.document?.navigation)
+      const wire = assembled.wire()
       return { chars: wire.reduce((n, row) => n + row.content.length, 0), historyTurns: Math.max(0, wire.filter((row) => row.role === 'user').length - 1), local: false,
         reading: assembled.document?.receipt.mode, tokens: wireTokens(wire), budget: assembled.budget,
         added: assembled.document?.receipt.sources.slice(0, 12) ?? (message.sources ?? []).filter((source) => context.added.some((ref) => sameRef(ref, source.ref))) }
