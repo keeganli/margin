@@ -3,6 +3,7 @@ import { Download, FileText, Languages, Pause, Play, Library, Link, ListTree, Ma
 import 'katex/dist/katex.min.css'
 import type { Article, ArticleContent, ArticleNote, Secrets, Translations } from '../../shared/articles'
 import { buildBlocks } from '../../shared/blocks'
+import type { ReadingPosition } from '../../shared/reading-position'
 import type { Chat, ChatEvent, ChatMessage, ChatSummary, Reference, Source } from '../../shared/chat'
 import type { Project, ProjectInput } from '../../shared/projects'
 import { answerMarkdown, workflows, type Workflow } from '../../shared/workflows'
@@ -76,11 +77,11 @@ export function App() {
   const [scrollTarget, setScrollTarget] = useState<{ id: string; block: string } | null>(null)
   const [prefersDark, setPrefersDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
   const reader = useRef<ReaderHandle>(null)
-  const panelScroll = useRef<Record<string, number> | null>(null)
-  if (panelScroll.current === null) { const value = localValue(scrollKey); panelScroll.current = value && typeof value === 'object' ? value as Record<string, number> : {} }
+  const panelScroll = useRef<Record<string, ReadingPosition> | null>(null)
+  if (panelScroll.current === null) { const value = localValue(scrollKey); panelScroll.current = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, ReadingPosition> : {} }
   const scrollTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const saveScroll = useCallback((key: string, offset: number) => {
-    panelScroll.current![key] = offset
+  const saveScroll = useCallback((key: string, position: ReadingPosition) => {
+    panelScroll.current![key] = position
     clearTimeout(scrollTimer.current)
     scrollTimer.current = setTimeout(() => saveLocal(scrollKey, panelScroll.current), 220)
   }, [])
