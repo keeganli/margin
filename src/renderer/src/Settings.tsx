@@ -66,13 +66,24 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
   const [dataPath, setDataPath] = useState('')
   const [proxy, setProxy] = useState(settings.network.proxy)
   const [baseUrl, setBaseUrl] = useState(settings.model.baseUrl)
+  const [tokenHubModel, setTokenHubModel] = useState(settings.model.tokenHubModel)
+  const latestSettings = useRef(settings)
+  latestSettings.current = settings
   const [modelProvider, setModelProvider] = useState(settings.model.backend)
   const [piModel, setPiModel] = useState(settings.model.piModel)
   const [piDir, setPiDir] = useState('')
   const [transUrl, setTransUrl] = useState(settings.translation.baseUrl)
   const [transModel, setTransModel] = useState(settings.translation.model)
   useEffect(() => { void api.dataPath().then(setDataPath); void api.piAgentPath().then(setPiDir) }, [])
-  const update = <K extends keyof Prefs>(key: K, patch: Partial<Prefs[K]>) => onChange({ ...settings, [key]: { ...settings[key], ...patch } })
+  const update = <K extends keyof Prefs>(key: K, patch: Partial<Prefs[K]>) => {
+    const current = latestSettings.current
+    const next = { ...current, [key]: { ...current[key], ...patch } }
+    latestSettings.current = next
+    onChange(next)
+  }
+  const testValue = (modelProvider === 'pi' ? piModel : modelProvider === 'tokenhub' ? tokenHubModel : baseUrl).trim()
+  const canTestModel = modelProvider === 'pi' ? validPiModel(testValue) : modelProvider === 'tokenhub' ? tokenHubModelPattern.test(testValue) : validBaseUrl(testValue)
+  const modelTestKey = `model:${modelProvider}`
   const a = settings.appearance, r = settings.reading, m = settings.model, p = settings.parsing, t = settings.translation
   const test = (key: string, task: () => Promise<string>) => {
     setStatus((s) => ({ ...s, [key]: '测试中…' }))
@@ -137,10 +148,10 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
             <button type="button" disabled={!secrets.tokenhub || tokenHubCatalog.loading} onClick={onRefreshTokenHub}>刷新模型</button>
             <span className="status" role="status">{!secrets.tokenhub ? '请先保存聊天 Key' : tokenHubCatalog.loading ? '正在读取…' : tokenHubCatalog.error ? `无法读取目录，可手动填写。${tokenHubCatalog.error}` : tokenHubCatalog.models.length ? `已发现 ${tokenHubCatalog.models.length} 个模型` : '目录未返回模型，可手动填写。'}</span>
           </Row>
-          <Row label="TokenHub 默认模型" hint="可从目录选择或手填 ID。聊天优先使用流式输出。"><input key={m.tokenHubModel} list="tokenhub-model-ids" aria-label="TokenHub 默认模型" defaultValue={m.tokenHubModel} maxLength={128} onBlur={(event) => {
-            const model = event.currentTarget.value.trim()
+          <Row label="TokenHub 默认模型" hint="可从目录选择或手填 ID。聊天优先使用流式输出。"><input list="tokenhub-model-ids" aria-label="TokenHub 默认模型" className={tokenHubModelPattern.test(tokenHubModel.trim()) ? '' : 'invalid'} value={tokenHubModel} maxLength={128} onChange={(event) => setTokenHubModel(event.target.value)} onBlur={() => {
+            const model = tokenHubModel.trim()
             if (tokenHubModelPattern.test(model)) update('model', { tokenHubModel: model })
-            else event.currentTarget.value = m.tokenHubModel
+            else setTokenHubModel(m.tokenHubModel)
           }} /><datalist id="tokenhub-model-ids">{tokenHubCatalog.models.map((id) => <option key={id} value={id} />)}</datalist></Row>
           </> : <>
           <Row label="API Key" hint="经系统钥匙串加密保存在本机"><SecretField service="deepseek" configured={secrets.deepseek} onSaved={onSecrets} onError={onError} /></Row>
@@ -152,11 +163,11 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
           {m.thinking && <Row label="思考强度"><Segmented value={m.effort} onChange={(effort) => update('model', { effort })} options={[['low', '低'], ['high', '高'], ['max', '最高']]} /></Row>}
           </>}
           <Row label="整篇引用上限" hint="超过时只发送目录和摘要"><Slider value={m.fullTextLimit / 1000} min={20} max={2000} step={20} unit=" k 字符" onChange={(v) => update('model', { fullTextLimit: v * 1000 })} /></Row>
-          <Row label="连接测试"><button disabled={modelProvider === 'pi' && !validPiModel(piModel.trim())} onClick={() => test('model', async () => {
-            const result = await api.testModel(modelProvider, modelProvider === 'pi' ? piModel.trim() : undefined)
-            if (modelProvider === 'pi' && !m.piEnabled) update('model', { piEnabled: true, piModel: piModel.trim() })
+          <Row label="连接测试"><button disabled={!canTestModel || status[modelTestKey] === '测试中…'} onClick={() => test(modelTestKey, async () => {
+            const result = await api.testModel(modelProvider, testValue)
+            if (modelProvider === 'pi' && !latestSettings.current.model.piEnabled) update('model', { piEnabled: true })
             return result
-          })}>测试连接</button><span className="status">{status.model}</span></Row>
+          })}>测试连接</button><span className="status">{status[modelTestKey]}</span></Row>
         </>}
 
         {section === 'translation' && <>

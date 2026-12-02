@@ -370,10 +370,23 @@ export function App() {
     notify('已存为笔记')
   }), [run, notify, updateLoaded])
 
+  const settingsRevision = useRef(0)
+  const settingsWrites = useRef<Promise<void>>(Promise.resolve())
   const updateSettings = useCallback((next: Prefs) => {
+    const revision = ++settingsRevision.current
     setSettings(next)
     clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(() => { api.saveSettings(next).then(setSettings).catch(fail) }, 300)
+    saveTimer.current = setTimeout(() => {
+      settingsWrites.current = settingsWrites.current.then(async () => {
+        if (revision !== settingsRevision.current) return
+        try {
+          const saved = await api.saveSettings(next)
+          if (revision === settingsRevision.current) setSettings(saved)
+        } catch (error) {
+          if (revision === settingsRevision.current) fail(error)
+        }
+      })
+    }, 300)
   }, [fail])
   const setView2 = (mode: TranslationView) => { if (settings) updateSettings({ ...settings, reading: { ...settings.reading, view: mode } }) }
   const startTranslation = (id: string, restart = false) => run(async () => { await api.translate(id, restart); await refresh() })
