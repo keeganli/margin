@@ -35,6 +35,8 @@ export type Settings = {
     effort: 'low' | 'high' | 'max'
     /** Articles longer than this (characters) are sent as outline + abstract instead of full text. */
     fullTextLimit: number
+    /** Model context window in tokens; decides how many papers are sent inline. */
+    contextWindow: 262144 | 1048576
   }
   parsing: {
     modelVersion: 'vlm' | 'pipeline'
@@ -71,7 +73,7 @@ export const defaultSettings: Settings = {
     fontSize: 16, lineHeight: 1.75, paragraphSpacing: 0.4, pageWidth: pageWidths.medium, reduceMotion: false,
   },
   reading: { defaultTab: 'toc', notesCollapsed: false, imageMaxWidth: 100, view: 'bilingual' },
-  model: { backend: 'deepseek', piEnabled: false, tokenHubModel: 'hy4-flash', piPath: '', piModel: 'openai-codex/gpt-5.6-sol', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', thinking: true, effort: 'high', fullTextLimit: 400_000 },
+  model: { backend: 'deepseek', piEnabled: false, tokenHubModel: 'hy4-flash', piPath: '', piModel: 'openai-codex/gpt-5.6-sol', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', thinking: true, effort: 'high', fullTextLimit: 400_000, contextWindow: 262144 },
   parsing: { modelVersion: 'pipeline', language: 'ch', ocr: true, formula: true, table: true },
   translation: { baseUrl: 'https://tokenhub.tencentmaas.com/v1', model: 'hy-mt3-pro', target: '简体中文', auto: true, concurrency: 4 },
   network: { proxy: '' },
@@ -147,6 +149,7 @@ export function normalizeSettings(input: unknown): Settings {
       thinking: bool(m.thinking, d.model.thinking),
       effort: pick(m.effort, ['low', 'high', 'max'], d.model.effort),
       fullTextLimit: num(m.fullTextLimit, 20_000, 2_000_000, d.model.fullTextLimit),
+      contextWindow: m.contextWindow === 1048576 ? 1048576 : 262144,
     },
     parsing: {
       modelVersion: pick(p.modelVersion, ['vlm', 'pipeline'], d.parsing.modelVersion),

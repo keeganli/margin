@@ -119,7 +119,6 @@ kbd { font: 11px var(--font-ui); background: var(--raised); border: 1px solid va
 .workspace-tools > button svg { flex: none }
 .bar button { -webkit-app-region: no-drag; display: flex; gap: 5px; align-items: center; padding: 5px 8px; color: var(--text-soft) } .bar button:hover, .bar button.on { background: var(--hover); color: var(--text) }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; padding-left: 4px }
-.model-label { margin: 0 2px 6px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere }
 .answer-card { margin: 10px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); overflow: hidden }
 .answer-card > header { display: grid; gap: 3px; padding: 10px 12px; border-bottom: 1px solid var(--line) }
 .answer-card > header span { color: var(--muted); font-size: 11px }
@@ -293,19 +292,6 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .chat-stage > .chat { --chat-gutter: clamp(52px, 7cqw, 66px) }
 .chat-stage > .quickbar { right: 8px }
 .chat-stage .quick-panel { width: min(252px, calc(100cqw - 62px)) }
-.chat-partner { flex: none; margin: 0 var(--chat-gutter); padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px }
-.chat-partner summary { cursor: pointer; overflow-wrap: anywhere; font-weight: 620; color: var(--text) }
-.chat-partner div { margin-top: 8px }
-.chat-partner p { margin: 4px 0 0; line-height: 1.55 }
-.partner-panel { max-height: min(44vh, 420px); overflow: auto; padding: 2px 4px 8px }
-.partner-panel label:not(.partner-consent), .partner-panel section { display: block; margin-top: 10px }
-.partner-panel textarea { display: block; width: 100%; max-width: 640px; margin: 5px 0; resize: vertical }
-.partner-panel button { margin: 0 6px 4px 0 }
-.partner-consent { display: block; margin-top: 9px; line-height: 1.55 }
-.reading-receipt .chips { max-height: 200px; overflow-y: auto }
-.reading-receipt p { margin: 6px 0 }
-.receipt-source { display: inline-flex; gap: 4px; min-width: 0; max-width: 100% }
-.chat-disclosure { margin: 5px 0 0; font-size: 11px; line-height: 1.4; color: var(--muted) }
 .messages { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; overflow-anchor: none; padding: 18px var(--chat-gutter) 8px }
 .chat.docked .messages { padding-top: 12px }
 .message-column { display: flow-root; margin-inline: auto; max-width: var(--page); overflow-wrap: anywhere }
@@ -314,40 +300,12 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .chat-empty .expert-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: var(--accent); background: var(--accent-soft); margin-bottom: 8px }
 .chat-empty h2 { margin: 0; color: var(--text); font-weight: 620 }
 .chat-empty p { margin: 5px 0 }
-.research-trace { color: var(--muted); font-size: 11.5px; margin: 0 0 6px }
-.research-trace summary { cursor: pointer; width: fit-content }
-.research-trace ul { margin: 4px 0; padding-left: 18px }
-.msg { margin: 0 0 16px } .msg.user { display: flex; flex-direction: column; align-items: flex-end }
-.msg.user .text { background: var(--accent-soft); padding: 8px 12px; border-radius: 12px 12px 3px 12px; white-space: pre-wrap; max-width: 88%; line-height: 1.6 }
-.msg .md, .msg.user .text { font-family: var(--font-body); font-size: var(--fs); line-height: var(--lh) }
-.chat.docked :is(.msg .md, .msg.user .text) { font-size: calc(var(--fs) - 1px) }
 .md p { margin: .5em 0 } .md pre { background: var(--surface); padding: 10px; border-radius: 6px; overflow: auto } .chat.docked .md pre { background: var(--bg) } .md table { border-collapse: collapse } .md td, .md th { border: 1px solid var(--line); padding: 3px 8px } .md .katex-display { overflow-x: auto }
 .cite { display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600; padding: 0 5px; margin: 0 1px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); vertical-align: 2px; line-height: 1.6 } .cite:hover { background: var(--accent); color: var(--on-accent) }
-.reasoning { margin: 0 0 6px; color: var(--muted); font-size: 12.5px } .reasoning summary { cursor: pointer; display: flex; gap: 5px; align-items: center; list-style: none; width: fit-content }
-.reasoning > div { white-space: pre-wrap; border-left: 2px solid var(--line); padding: 4px 0 4px 10px; margin-top: 4px; max-height: 280px; overflow: auto; line-height: 1.6 }
-.msg-error { color: #d0505a; font-size: 12.5px; margin-top: 4px } .msg-actions { display: flex; gap: 2px; margin-top: 4px; opacity: .55 } .msg:hover .msg-actions { opacity: 1 } .msg-actions button { padding: 3px 5px; color: var(--muted); display: flex } .msg-actions button:hover { color: var(--text); background: var(--hover) }
-.typing { display: flex; gap: 4px; padding: 8px 0 } .typing span { width: 6px; height: 6px; border-radius: 3px; background: var(--muted); animation: blink 1.2s infinite } .typing span:nth-child(2) { animation-delay: .2s } .typing span:nth-child(3) { animation-delay: .4s }
 @keyframes blink { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
-.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px } .msg.user .chips { justify-content: flex-end; max-width: 88% }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px }
 .chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .chip b { color: var(--accent); font-size: 11px } .chip button { display: flex; padding: 0; color: var(--muted) } button.chip:hover { border-color: var(--accent) }
-.composer { position: relative; flex: none; min-width: 0; width: min(640px, var(--page), calc(100% - 2 * var(--chat-gutter))); margin: 4px auto 14px }
-.chat.docked .composer { margin-bottom: 8px }
-.composer-frame { display: grid; gap: 2px; background: var(--raised); border: 1px solid var(--line); border-radius: 16px; padding: 6px 8px; box-shadow: 0 2px 9px color-mix(in srgb, var(--shadow) 24%, transparent) }
-.composer-frame:focus-within { border-color: color-mix(in srgb, var(--accent), var(--line) 60%) }
-.composer-frame textarea { display: block; width: 100%; min-width: 0; field-sizing: content; resize: none; border: 0; background: none; padding: 8px 6px; line-height: 20px; max-height: min(160px, 25vh); min-height: 42px; overflow-y: auto; outline: none }
-.composer-toolbar { display: flex; align-items: center; gap: 4px; min-width: 0 }
-.chat.docked .composer-frame { padding: 4px 6px }
-.chat.docked .composer-frame textarea { min-height: 36px }
-.composer-add { flex: none; width: 30px; height: 32px; display: grid; place-items: center; color: var(--text-soft); border-radius: 12px }
-.composer-model, .composer-scope { display: inline-flex; align-items: center; min-width: 0; gap: 4px; font-size: 11.5px; color: var(--text-soft) }
-.composer-model { margin-left: auto; max-width: 58%; height: 32px; padding: 4px 6px }
-.composer-model:hover, .composer-scope:hover, .composer-add:hover { background: var(--hover); color: var(--text) }
-.composer-model span, .composer-scope span, .composer-refs .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.composer-model svg, .composer-scope svg, .composer-refs .chip button { flex: none }
-.composer-meta { display: flex; align-items: center; flex-wrap: wrap; margin-top: 3px; gap: 2px 8px; color: var(--muted); font-size: 11px }
-.composer-scope { max-width: 36%; padding: 4px 5px }
-.composer-panel { position: absolute; z-index: 5; bottom: calc(100% + 4px); left: 0; display: grid; gap: 8px; width: min(100%, 330px); max-height: 55vh; overflow: auto; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--text-soft); box-shadow: 0 8px 25px var(--shadow); font-size: 12px }
 .paper-picker { width: min(620px, calc(100vw - 32px)); max-height: min(650px, calc(100dvh - 32px)); padding: 0; overflow: hidden; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 70px var(--shadow) }
 .paper-picker::backdrop { background: #0007 }
 .paper-picker-shell { display: flex; flex-direction: column; gap: 10px; max-height: min(648px, calc(100dvh - 34px)); padding: 16px }
@@ -364,29 +322,10 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .paper-choice:hover { background: var(--hover) }
 .paper-choice[aria-pressed='true'] { border-color: color-mix(in srgb, var(--accent), var(--line)); background: var(--accent-soft) }
 .paper-choice small { flex: none; color: var(--accent) }
-.paper-manual { border-color: var(--line) }
 .paper-picker .paper-picker-empty { padding: 12px 8px }
 .paper-picker footer { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line) }
 .paper-picker footer label { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted) }
-.composer-panel label { display: flex; align-items: center; gap: 5px; white-space: nowrap }
-.composer-panel select { flex: 1; min-width: 0; text-overflow: ellipsis }
-.composer-panel p { margin: 0 }
-.composer-model-panel { left: auto; right: 0; gap: 2px }
-.composer-model-option { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; text-align: left; overflow-wrap: anywhere }
-.composer-model-option:hover { background: var(--hover) }
-.composer-model-option[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent) }
-.composer-model-option small { flex: none; color: var(--muted) }
-.composer-reference-action { display: flex; align-items: center; gap: 5px; padding: 5px; text-align: left }
-.composer-reference-action:hover { background: var(--hover) }
-.composer-reference-action kbd { margin-left: auto }
-.composer-refs { margin: 4px 0 0; max-height: min(86px, 15vh); overflow: auto }
-.composer-refs .chip { min-width: 0 }
-.overview-starter { color: var(--accent); background: var(--accent-soft); padding: 5px 10px; margin-top: 6px }
 .send { width: 32px; height: 32px; flex: none; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); border-radius: 16px } .send.stop { background: var(--raised); color: var(--text); border: 1px solid var(--line) }
-.mentions { position: absolute; bottom: calc(100% + 4px); inset-inline: 0; max-height: min(300px, 55vh); overflow: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px var(--shadow); padding: 4px; z-index: 4 }
-.mentions button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px } .mentions button.on { background: var(--hover) } .mentions svg { flex: none; color: var(--muted) }
-.mentions .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .mentions small { color: var(--muted); flex: none }
-.mentions .drill { display: flex; gap: 3px; align-items: center; font-size: 11px; color: var(--accent); padding: 1px 5px; border-radius: 4px; flex: none } .mentions .drill:hover { background: var(--accent-soft) }
 
 /* Settings */
 .settings { flex: 1; min-height: 0; display: grid; grid-template-columns: 180px minmax(0, 1fr) }
@@ -427,3 +366,102 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .palette-list button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 7px 10px } .palette-list button.on { background: var(--hover) } .palette-list small { color: var(--muted); flex: none }
 
 @media (max-width: 1100px) { .app.with-dock { grid-template-columns: 220px minmax(0, 1fr) 340px } .set-row { grid-template-columns: 1fr } }
+
+/* ── v0.2.8 agent chat ─────────────────────────────────────────────── */
+.ac-starters { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px }
+.ac-starters button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); color: var(--text-soft); font-size: 12.5px }
+.ac-starters button:hover { border-color: var(--accent); color: var(--accent) }
+
+.ac-msg { margin: 0 0 20px }
+.ac-user { display: flex; flex-direction: column; align-items: flex-end }
+.ac-user .text { background: var(--accent-soft); padding: 8px 12px; border-radius: 12px 12px 3px 12px; white-space: pre-wrap; max-width: 88%; line-height: 1.6; font-family: var(--font-body); font-size: var(--fs) }
+.ac-user .chips { justify-content: flex-end; max-width: 88% }
+.ac-assistant > .md { font-family: var(--font-body); font-size: var(--fs); line-height: var(--lh); overflow-x: auto }
+.chat.docked .ac-assistant > .md, .chat.docked .ac-user .text { font-size: calc(var(--fs) - 1px) }
+.ac-model { color: var(--muted); font-size: 11px; margin-bottom: 4px }
+.cite.pending { background: var(--hover); color: var(--muted); padding: 0 4px }
+
+.ac-think, .ac-tool { margin: 2px 0; font-size: 12.5px; color: var(--muted) }
+.ac-think summary, .ac-tool summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 3px 6px 3px 2px; border-radius: 6px; cursor: pointer; list-style: none }
+.ac-think summary::-webkit-details-marker, .ac-tool summary::-webkit-details-marker { display: none }
+.ac-think summary:hover, .ac-tool summary:hover { background: var(--hover); color: var(--text-soft) }
+.ac-think svg, .ac-tool summary svg { flex: none }
+.ac-think > div { white-space: pre-wrap; border-left: 2px solid var(--line); padding: 4px 0 4px 10px; margin: 2px 0 6px 7px; max-height: 320px; overflow: auto; line-height: 1.6 }
+.ac-tool-verb { flex: none; color: var(--text-soft); font-weight: 560 }
+.ac-tool-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ac-tool-result { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted) }
+.ac-tool-result::before { content: '·'; margin-right: 6px }
+.ac-tool.error .ac-tool-verb, .ac-tool.error svg { color: var(--danger) }
+.ac-tool-body { margin: 2px 0 6px 7px; padding-left: 10px; border-left: 2px solid var(--line) }
+.ac-tool-sources { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 0 }
+.ac-tool-output { margin: 4px 0; max-height: 220px; overflow: auto; white-space: pre-wrap; font: 11.5px/1.5 var(--font-ui); color: var(--text-soft) }
+.ac-muted { color: var(--muted); font-size: 11.5px; align-self: center }
+.spin { animation: ac-spin 1s linear infinite }
+@keyframes ac-spin { to { transform: rotate(360deg) } }
+.ac-status { display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--muted); font-size: 12.5px }
+.ac-dots { display: inline-flex; gap: 3px } .ac-dots i { width: 5px; height: 5px; border-radius: 3px; background: var(--muted); animation: blink 1.2s infinite } .ac-dots i:nth-child(2) { animation-delay: .2s } .ac-dots i:nth-child(3) { animation-delay: .4s }
+.ac-error { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--danger); font-size: 12.5px }
+.ac-error button { margin-left: 4px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 6px; color: inherit }
+.ac-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-height: 24px }
+.ac-meta { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums }
+.ac-actions { display: flex; gap: 2px; margin-left: auto; opacity: .5 }
+.ac-assistant:hover .ac-actions { opacity: 1 }
+.ac-actions button { display: grid; place-items: center; width: 26px; height: 24px; border-radius: 6px; color: var(--muted) }
+.ac-actions button:hover { background: var(--hover); color: var(--text) }
+
+.ac-composer { position: relative; flex: none; min-width: 0; width: min(720px, var(--page), calc(100% - 2 * var(--chat-gutter))); margin: 4px auto 14px }
+.ac-composer.docked { margin-bottom: 8px; width: calc(100% - 2 * var(--chat-gutter)) }
+.ac-frame { display: grid; gap: 2px; background: var(--raised); border: 1px solid var(--line); border-radius: 16px; padding: 6px 8px; box-shadow: 0 2px 9px color-mix(in srgb, var(--shadow) 24%, transparent) }
+.ac-frame:focus-within { border-color: color-mix(in srgb, var(--accent), var(--line) 60%) }
+.ac-frame textarea { display: block; width: 100%; min-width: 0; field-sizing: content; resize: none; border: 0; background: none; padding: 8px 6px; line-height: 20px; min-height: 40px; max-height: min(200px, 30vh); overflow-y: auto; outline: none; color: var(--text); font: inherit }
+.ac-refs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 4px 0 }
+.ac-refs .chip { max-width: 260px } .ac-refs .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ac-toolbar { display: flex; align-items: center; gap: 2px; min-width: 0 }
+.ac-tool-btn { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 10px; color: var(--text-soft) }
+.ac-tool-btn:hover:not(:disabled) { background: var(--hover); color: var(--text) }
+.ac-model-btn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 240px; height: 30px; padding: 4px 8px; border-radius: 10px; font-size: 11.5px; color: var(--text-soft) }
+.ac-model-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ac-model-btn:hover:not(:disabled) { background: var(--hover); color: var(--text) }
+.ac-send { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-left: 4px; border-radius: 50%; background: var(--accent); color: var(--on-accent) }
+.ac-send:disabled { opacity: .35 }
+.ac-send.stop { background: var(--text); color: var(--bg) }
+.ac-menu { position: absolute; z-index: 6; bottom: calc(100% + 4px); inset-inline: 0; max-height: min(320px, 55vh); overflow: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 30px var(--shadow); padding: 4px }
+.ac-menu button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; border-radius: 6px }
+.ac-menu button.on, .ac-menu button:hover { background: var(--hover) }
+.ac-menu button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent) }
+.ac-menu svg { flex: none; color: var(--muted) }
+.ac-menu .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ac-menu small { flex: none; color: var(--muted) }
+.ac-menu .drill { display: flex; gap: 3px; align-items: center; font-size: 11px; color: var(--accent); padding: 1px 5px; border-radius: 4px; flex: none }
+.ac-menu .empty { margin: 0; padding: 8px; color: var(--muted); font-size: 12.5px }
+.ac-menu input[type='search'] { width: 100%; margin-bottom: 4px }
+.ac-menu-link { color: var(--accent) }
+
+.ac-paper-chip { max-width: 100%; color: var(--text) }
+.ac-paper-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ac-paper-chip svg { flex: none; color: var(--accent) }
+
+.ac-toolbar { align-items: flex-end !important; gap: 4px !important }
+.ac-paper-chip, .ac-paper-add { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 260px; height: 28px; padding: 0 9px; border-radius: 14px; font-size: 12px; color: var(--text-soft); border: 1px solid var(--line) }
+.ac-paper-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ac-paper-chip svg, .ac-paper-add svg { flex: none; color: var(--accent) }
+.ac-paper-chip:hover:not(:disabled), .ac-paper-add:hover:not(:disabled) { border-color: var(--accent); color: var(--text) }
+.ac-paper-add { border-style: dashed }
+.ac-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; min-width: 0 }
+.ac-control-row { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100% }
+.ac-context { position: relative; overflow: hidden; flex: none; padding: 4px 8px; border-radius: 10px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
+.ac-context i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: .6 }
+
+.ac-model-menu { inset-inline: auto 0; width: min(100%, 340px); max-height: none; overflow: visible; padding: 4px }
+.ac-model-list { display: flex; flex-direction: column; max-height: min(300px, 42vh); overflow: auto; overscroll-behavior: contain }
+.ac-model-list input[type='search'] { width: 100%; margin: 2px 0 4px }
+.ac-effort { display: grid; gap: 4px; margin-top: 4px; padding: 8px 8px 6px; border-top: 1px solid var(--line) }
+.ac-effort-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted) }
+.ac-effort-head b { color: var(--text); font-weight: 560 }
+.ac-effort input[type='range'] { width: 100%; margin: 4px 0 0; accent-color: var(--accent) }
+.ac-effort-scale { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted) }
+.ac-effort-note { margin: 2px 0 0; font-size: 10.5px; color: var(--muted) }
+
+.side { position: relative }
+.side-hide { position: absolute; top: 8px; right: 8px; z-index: 1; display: grid; place-items: center; width: 28px; height: 26px; border-radius: 7px; color: var(--muted); -webkit-app-region: no-drag }
+.side-hide:hover { background: var(--hover); color: var(--text) }

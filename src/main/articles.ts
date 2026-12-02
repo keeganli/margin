@@ -103,6 +103,7 @@ export class Articles {
     return { ...stored, notes: migrated.notes, marks: migrated.marks }
   }
   blocks(id: string): Block[] { this.ready(id); return this.load(id).blocks }
+  notes(id: string): ArticleNote[] { return this.migrate(this.ready(id)).notes }
   asset(id: string, file: string): string | null {
     return idPattern.test(id) && assetPattern.test(file) ? join(this.dir(id), 'images', file) : null
   }
@@ -261,6 +262,16 @@ export class Articles {
     if (!block) return { label: '已失效的段落', reparsed, text: '[该段落在重新解析后已不存在]' }
     if (ref.kind === 'quote') return { label: `“${clip(ref.text.replace(/\s+/g, ' '), 28)}”`, location, reparsed, text: `摘录（${title} · ${where}）：\n${ref.text}` }
     return { label: `${clip(title, 18)} · ${clip(block.kind === 'heading' ? block.text : where, 24)}`, location, reparsed, text: `${title} · ${where}\n\n${blockSource(block)}` }
+  }
+
+  /** A clickable source for one block, used for agent citations and tool results. */
+  anchorSource(articleId: string, blockId: string, id: string): Source | undefined {
+    if (!idPattern.test(articleId) || !blockPattern.test(blockId) || !this.entries.some((entry) => entry.id === articleId && entry.status === 'ready')) return undefined
+    const block = this.load(articleId).blocks.find((row) => row.id === blockId)
+    if (!block) return undefined
+    const ref = { kind: 'block' as const, articleId, blockId }
+    const resolved = this.resolve(ref, 0)
+    return { id, ref, label: resolved.label, ...(resolved.location ? { location: resolved.location } : {}), ...(block.page !== undefined ? { page: block.page + 1 } : {}) }
   }
 
   private referenceIndex(entry: Entry, blocks: Block[], ref: Exclude<Reference, { kind: 'article' }>): number {

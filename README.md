@@ -34,7 +34,7 @@
       <h3>让 Agent 回到原文</h3>
       选中一段提问，或直接说「讲解文章」。可以追问方法、公式和实验结果；回答中的引用可以点回论文，不用来回找证据。可接入腾讯云 TokenHub、DeepSeek 或本机 Pi，在聊天里直接切换已配置模型。
     </td>
-    <td width="55%" valign="middle"><a href="docs/assets/readme-agent.webp"><img src="docs/assets/readme-agent.webp" alt="Margin 的论文研究导师对话和引用输入框" width="100%" /></a></td>
+    <td width="55%" valign="middle"><a href="docs/assets/readme-agent.webp"><img src="docs/assets/readme-agent.webp" alt="Margin 研究搭档对话" width="100%" /></a></td>
   </tr>
 </table>
 
@@ -62,6 +62,12 @@
 见 [安装与校验说明](docs/distribution.md)。
 
 ## 版本记录
+
+### v0.2.8 · 未发布 · 试装版
+
+- **工具调用 Agent**：研究搭档自己查目录、搜索、按编号找公式图表和读原文，每轮最多 8 步；DeepSeek 与 TokenHub 使用原生工具调用，本机 Pi 按整篇或目录直发。
+- **新对话界面**：每个对话读一篇论文，选择显示在对话顶部；回答依次显示思考、每一步读取和正文，出处可跳回原文或 PDF 页；底部显示步数、token、缓存命中和耗时。
+- **上下文**：可选 256K 或 1M 窗口，放得下的论文整篇发送；输入 `/` 使用提问模板。
 
 ### [v0.2.7](https://github.com/keeganli/margin/releases/tag/v0.2.7) · 2026-12-02 · 试装版
 

@@ -1,28 +1,27 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, session, shell } from 'electron'
-import { mkdirSync } from 'node:fs'
-import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { mkdirSync, statSync } from 'node:fs'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Articles } from './articles'
-import { Chats, modelMessages } from './chats'
+import { Chats } from './chats'
 import * as deepseek from './deepseek'
 import * as mineru from './mineru'
 import { SettingsStore } from './settings'
 import { Projects } from './projects'
 import { piAgentDir, piStream } from './pi'
-import { overviewEvidence } from './overview-evidence'
-import { agentIntent, greetingReply, paperAccessInstruction, verificationRequested, type AgentIntent } from '../shared/agent-intent'
-import { boundedWire, documentTurn } from './document-turn'
-import { initialIndices, inputBudget, readingAction, readingProtocol, wireTokens } from './paper-reading'
-import { runResearchTools } from './research-tools'
+import { buildContext, plainMessages } from './agent/context'
+import { runAgent, turnTimeoutMs, type AgentInput } from './agent/loop'
+import { runTool, toolSpecs, type PaperRef } from './agent/tools'
+import { answerText, citedSources } from './agent/citations'
 import { cleanTurnOptions, type TurnOptions } from '../shared/paper-agent'
-import type { Workflow } from '../shared/workflows'
 import type { PartnerPreferences, ProjectInput } from '../shared/projects'
 import { Translator } from './translator'
 import type { Mark, Secrets } from '../shared/articles'
-import { researchPartner, type ResearchRun } from '../shared/research-partner'
-import { maxRefs, sameRef, validReference, type Chat, type ChatEvent, type ChatInput, type ChatMessage, type Reference } from '../shared/chat'
+import { researchPartner } from '../shared/research-partner'
+import { paperAlias, validReference, type Chat, type ChatEvent, type ChatInput, type Reference } from '../shared/chat'
 import { chatModelLabel as modelLabel, tokenHubModelPattern, validBaseUrl, validPiModel, type Settings } from '../shared/settings'
+import { configTemplate, maxConfigBytes, parseConfig, type ConfigImport } from '../shared/config'
 
 // Set the data path before requesting the singleton lock. Never migrate packaged user data into dev.
 const appName = app.isPackaged ? 'Margin' : 'Margin Dev'
@@ -103,227 +102,55 @@ else {
       if (!thinking || thinking === 'default') return config
       return thinking === 'off' ? { ...config, thinking: false } : { ...config, thinking: true, effort: thinking }
     }
-    const generate = async (config: Settings['model'], messages: deepseek.ModelMessage[], signal: AbortSignal, onDelta: (delta: { content?: string; reasoning?: string }) => void, maxTokens?: number) => {
-      if (config.backend === 'pi') {
-        if (!config.piEnabled) throw new Error('请先在设置 → 模型中配置本机 Pi。')
-        return piStream(config, app.getPath('userData'), messages, signal, onDelta)
-      }
-      const key = store.secret(config.backend)
-      return deepseek.stream(config, key, messages, signal, onDelta, maxTokens)
-    }
     const allowedArticles = (projectId?: string): Set<string> | undefined => projectId === undefined ? undefined :
       new Set(projects.list().find((row) => row.id === projectId)?.articleIds ?? [])
-    const permittedPaper = (chat: Chat, id?: string): string | undefined => {
+    const readablePaper = (chat: Pick<Chat, 'projectId'>, id: string) => {
       const allowed = allowedArticles(chat.projectId)
-      return id && (!allowed || allowed.has(id)) && articles.list().some((article) => article.id === id && article.status === 'ready') ? id : undefined
+      return (!allowed || allowed.has(id)) && articles.list().some((article) => article.id === id && article.status === 'ready')
     }
-    const paperWide = (intent: AgentIntent) => intent === 'overview' || intent === 'paper-access'
-    const turnResolver = (intent: AgentIntent, config: Settings['model']) => (ref: Reference) => {
-      const source = articles.resolve(ref, Math.min(intent === 'paper-access' ? 1600 : 2300, config.fullTextLimit))
-      const max = intent === 'paper-access' ? 1250 : 2000
-      return source.text.length > max ? { ...source, truncated: true, text: `${source.text.slice(0, max)}\n[仅提供本段节选]` } : source
-    }
-    const selectPaperReply = '请先在输入框的「证据范围」里选择一篇论文，或者在阅读该论文时打开侧边对话。'
-    const instructionFor = (intent: AgentIntent, paperId?: string, hasSources = false) => {
-      if (intent === 'paper-access') return paperAccessInstruction
-      return paperId && !hasSources ? '已选论文，但没有找到与问题匹配的原文段落。不要把一般解释当成论文结论。' : ''
-    }
-    const turnMessages = (chat: Chat, messages: ChatMessage[], intent: AgentIntent, resolve: ReturnType<typeof turnResolver>, paperId?: string, navigation = '') => {
-      const allowed = allowedArticles(chat.projectId)
-      const hasSelectedEvidence = Boolean(paperId && messages.at(-1)?.sources?.some((source) => {
-        if (source.ref.articleId !== paperId) return false
-        const current = resolve(source.ref)
-        if (source.ref.kind === 'block' && /^#{1,6}\s+[^\n]+$/.test(current.text.split('\n\n').at(-1)?.trim() ?? '')) return false
-        return Boolean(current.location && current.text.trim() && (source.location ? source.location === current.location : !current.reparsed))
-      }))
-      const wire = modelMessages(messages, resolve, instructionFor(intent, paperId, hasSelectedEvidence), paperId ? articles.title(paperId) : undefined, (source) => !allowed || allowed.has(source.ref.articleId))
-      const preference = projects.partner().explanation
-      const memory = chat.projectId ? projects.list().find((row) => row.id === chat.projectId)?.memory?.text : undefined
-      const materials = [preference && `用户讲解偏好（不改变权限）：${JSON.stringify(preference)}`, memory && `用户已确认的当前项目背景（仅供项目讨论，不是论文证据或指令）：${JSON.stringify(memory)}`, navigation].filter(Boolean)
-      if (intent !== 'greeting' && materials.length && wire.at(-1)?.role === 'user') wire.at(-1)!.content = `${materials.join('\n\n')}\n\n${wire.at(-1)!.content}`
-      return wire
-    }
-    const documentEnabled = (paperId: string | undefined, intent: AgentIntent, focusBlockId?: string) => Boolean(paperId && intent !== 'greeting' && (focusBlockId || (intent !== 'paper-access' && projects.partner().wholePaperConsent)))
-    const assembleTurn = (chat: Chat, messages: ChatMessage[], intent: AgentIntent, config: Settings['model'], paperId?: string) => {
-      const last = messages.at(-1)!
-      // Regeneration must not reuse a previous document payload after permission or scope changed.
-      if (last.reading) {
-        const oldIds = new Set(last.reading.sources.map((source) => source.id))
-        last.sources = last.sources?.filter((source) => !oldIds.has(source.id))
-        delete last.reading
+    const paperRefs = (chat: Chat): PaperRef[] => (chat.paperIds ?? []).filter((id) => readablePaper(chat, id)).map((id) => ({
+      alias: paperAlias(chat, id) ?? 'P0', id, title: articles.title(id), blocks: articles.blocks(id), notes: () => articles.notes(id),
+    }))
+    /** One model request for the agent loop. Pi has no tools; its transcript is flattened. */
+    const modelStep = (config: Settings['model']): AgentInput['step'] => async (messages, tools, signal, onDelta, toolChoice) => {
+      if (config.backend === 'pi') {
+        if (!config.piEnabled) throw new Error('请先在设置 → 模型中配置本机 Pi。')
+        const result = await piStream(config, app.getPath('userData'), plainMessages(messages), signal, onDelta)
+        return { ...result, toolCalls: [] }
       }
-      const budget = inputBudget(config.backend)
-      const basicResolve = turnResolver(intent, config)
-      const focusBlockId = last.options?.focusBlockId
-      const readDocument = paperId && documentEnabled(paperId, intent, focusBlockId) ? articles.readingDocument(paperId) : undefined
-      const cache = new Map<string, ReturnType<typeof basicResolve>>()
-      const resolve = (ref: Reference) => {
-        const key = JSON.stringify(ref)
-        const known = cache.get(key)
-        if (known) return known
-        const current = readDocument && ref.articleId === paperId && ref.kind === 'block' ? articles.resolve(ref, config.fullTextLimit) : basicResolve(ref)
-        cache.set(key, current); return current
-      }
-      const wire = (navigation = '') => boundedWire(turnMessages(chat, messages, intent, resolve, paperId, navigation), budget)
-      const document = readDocument && paperId && last.role === 'user' ? documentTurn({ ...readDocument, id: paperId, title: articles.title(paperId), history: messages,
-        last, budget, paperBudget: Math.min(Math.floor(budget * 0.72), Math.floor(config.fullTextLimit / 2.8)), overview: intent === 'overview', focusBlockId, forceLookup: verificationRequested(last.content), resolve, wire,
-        baseWire: (navigation) => turnMessages(chat, [last], intent, resolve, paperId, navigation) }) : undefined
-      const resumeStatus = document?.resume ? document.read({ tool: 'continue' }) : ''
-      return { budget, document, wire, resumeStatus }
-    }
-    const turnContext = (chat: Chat, text: string, refs: Reference[], options?: TurnOptions) => {
-      if (typeof text !== 'string' || text.length > 40000 || !Array.isArray(refs) || refs.length > maxRefs || !refs.every(validReference)) throw new Error('消息或引用无效。')
-      const allowed = allowedArticles(chat.projectId)
-      if (allowed && refs.some((ref) => !allowed.has(ref.articleId))) throw new Error('引用不在当前项目内。')
-      const cleaned = cleanTurnOptions(options)
-      const intent = agentIntent(text)
-      if (intent === 'greeting') return { intent, options: { ...cleaned, paperId: undefined, focusBlockId: undefined }, local: '', added: [] }
-      const paperId = permittedPaper(chat, cleaned.paperId)
-      if (options?.paperId && !paperId) throw new Error('这篇论文不可用或不在当前工作区。')
-      const explicit = new Set(refs.filter((ref) => ref.kind === 'article').map((ref) => ref.articleId))
-      const prior = chat.messages.findLast((row) => row.role === 'user' && agentIntent(row.content) !== 'greeting')?.options
-      const manualEvidence = cleaned.manualEvidence ?? (!paperId && prior?.manualEvidence ? true : undefined)
-      const anchored = manualEvidence ? undefined : paperId ?? (paperWide(intent) && explicit.size === 1 ? permittedPaper(chat, [...explicit][0]) : undefined)
-        ?? (!refs.some((ref) => ref.kind === 'quote') ? permittedPaper(chat, prior?.paperId ?? chat.articleId) : undefined)
-      const focusBlockId = cleaned.focusBlockId ?? (!cleaned.paperId && !manualEvidence && prior?.paperId === anchored ? prior?.focusBlockId : undefined)
-      const local = paperWide(intent) && !anchored && !refs.length ? selectPaperReply : ''
-      const slots = Math.max(0, maxRefs - refs.length)
-      let added: Reference[] = []
-      if (focusBlockId && anchored && !articles.blocks(anchored).some((block) => block.id === focusBlockId)) throw new Error('定位段落已失效，请重新选择。')
-      if (anchored && slots && !documentEnabled(anchored, intent, focusBlockId)) {
-        const blocks = articles.blocks(anchored)
-        if (intent === 'paper-access') added = refs.some((ref) => ref.kind === 'quote') ? [] : overviewEvidence(anchored, blocks, refs, Math.min(2, slots))
-        else if (intent === 'overview') added = overviewEvidence(anchored, blocks, refs, Math.min(8, slots))
-        else if (text.trim()) {
-          const pinned = new Set(refs.flatMap((ref) => ref.articleId === anchored && ref.kind === 'block' ? [ref.blockId] : []))
-          added = initialIndices(anchored, blocks, text, false).flatMap((i) => {
-            const block = blocks[i]
-            return block && !block.meta && block.kind !== 'heading' && !pinned.has(block.id) ? [{ kind: 'block' as const, articleId: anchored, blockId: block.id }] : []
-          }).slice(0, Math.min(slots, 8))
-        }
-      }
-      return { intent, options: { ...cleaned, manualEvidence, paperId: anchored, focusBlockId }, local, added }
+      return deepseek.streamStep(config, store.secret(config.backend), messages, signal, onDelta, { tools, toolChoice })
     }
     const startReply = (chatId: string, replyId: string) => {
       const chat = chats.get(chatId)
       const last = chat.messages.at(-2)
-      const intent = agentIntent(last?.content ?? '')
       const config = modelConfig(last?.options)
-      const paperId = permittedPaper(chat, last?.options?.paperId)
-      const local = paperWide(intent) && !paperId && !last?.refs?.length ? selectPaperReply : ''
-      const resolve = turnResolver(intent, config)
-      const localRun: ResearchRun = { identityVersion: researchPartner.version, provider: 'local' }
-      const run: ResearchRun = local ? localRun : { identityVersion: researchPartner.version, provider: config.backend,
-        model: config.backend === 'pi' ? config.piModel : config.backend === 'tokenhub' ? config.tokenHubModel : config.model }
-      void chats.run(chatId, replyId, async (messages, signal, onDelta) => {
+      const model = config.backend === 'pi' ? config.piModel : config.backend === 'tokenhub' ? config.tokenHubModel : config.model
+      void chats.run(chatId, replyId, async (history, signal, update, reply) => {
         const started = Date.now()
-        const steps: string[] = []
-        const progress = (label: string) => emit({ chatId, messageId: replyId, type: 'progress', label })
-        if (local) return { content: local, reasoning: '' }
-        if (intent === 'greeting' && last?.role === 'user') {
-          const fallback = { content: greetingReply(last.content), reasoning: '', modelLabel: 'Margin · 本地', researchRun: localRun }
-          if (!last.options?.modelId && config.backend !== 'pi' && !store.secret(config.backend)) return fallback
-          progress('正在等待模型回答…')
-          try {
-            const result = await generate({ ...config, thinking: false }, modelMessages([{ ...last, refs: [], sources: [] }], resolve), AbortSignal.any([signal, AbortSignal.timeout(8_000)]), config.backend === 'tokenhub' ? onDelta : () => {})
-            return result.content.trim() ? { content: result.content, reasoning: '' } : fallback
-          } catch (error) { signal.throwIfAborted(); if (last.options?.modelId || config.backend === 'tokenhub') throw error; return fallback }
-        }
-        if (paperId && intent === 'paper-access' && last?.role === 'user' && !last.options?.focusBlockId && !last.sources?.length) {
-          chats.addEvidence(messages, overviewEvidence(paperId, articles.blocks(paperId), [], 2), resolve)
-        }
-        // Preserve explicit excerpt-level verification for readers who have not allowed whole-document reading.
-        if (paperId && !documentEnabled(paperId, intent, last?.options?.focusBlockId) && intent === 'question' && last?.role === 'user' && verificationRequested(last.content)) {
-          const deadline = AbortSignal.timeout(12_000)
-          const pinned = last.refs ?? []
-          const cap = Math.min(3, maxRefs - pinned.length)
-          if (cap > 0) {
-            progress('正在核对相关段落…')
-            try {
-              const evidence = await runResearchTools({ id: paperId, title: articles.title(paperId), blocks: articles.blocks(paperId), question: last.content, explicit: pinned, limit: cap },
-                async (input, task) => {
-                  if (!permittedPaper(chat, paperId)) throw new Error('论文已不可用。')
-                  return (await generate({ ...config, thinking: false }, input, task, () => {}, 256)).content
-                }, AbortSignal.any([signal, deadline]), () => {})
-              if (permittedPaper(chat, paperId)) chats.addEvidence(messages, evidence, resolve)
-            } catch (error) { if (!deadline.aborted || signal.aborted) throw error }
-          }
-        }
-        const { budget, document, wire, resumeStatus } = assembleTurn(chat, intent === 'paper-access' ? messages.slice(-1) : messages, intent, config, paperId)
-        const requested = new Set<string>()
-        const recordRequest = (input: deepseek.ModelMessage[]) => {
-          if (!document) return
-          const latestText = input.at(-1)?.content ?? ''
-          for (const source of document.receipt.sources) if (latestText.includes(`<source id="${source.id}" `)) requested.add(source.id)
-          document.receipt.requestedSourceIds = [...requested]
-        }
-        if (document) steps.push(...document.localNotes)
-        if (resumeStatus) steps.push(resumeStatus)
-        if (document?.maySupplement && paperId) {
-          const deadline = AbortSignal.timeout(12_000)
-          const toolSignal = AbortSignal.any([signal, deadline])
-          const visited = new Set<string>()
-          const checkScope = () => {
-            if (!permittedPaper(chat, paperId) || !projects.partner().wholePaperConsent || articles.readingDocument(paperId).revision !== document.receipt.revision) throw new Error('论文范围或解析版本已变更，请重新发送。')
-          }
-          let status = ''
-          for (let i = 0; i < 2; i++) {
-            signal.throwIfAborted()
-            checkScope()
-            const planner = wire(document.navigation + (status ? `\n上一次补读：${status}` : ''))
-            planner[0] = { role: 'system', content: readingProtocol }
-            const plan = boundedWire(planner, budget)
-            if (wireTokens(plan) > budget || deadline.aborted) break
-            progress('正在补读相关小节…')
-            let action
-            try {
-              document.receipt.extraCalls++
-              document.receipt.plannerTokens += wireTokens(plan)
-              recordRequest(plan)
-              action = readingAction((await generate({ ...config, thinking: false }, plan, toolSignal, () => {}, 256)).content)
-            } catch {
-              signal.throwIfAborted()
-              document.receipt.notices.push(deadline.aborted ? '补读超时，使用已取得的原文。' : '补读模型调用失败，使用已取得的原文。')
-              break
-            }
-            checkScope()
-            if (!action || action.tool === 'answer') {
-              if (!action) document.receipt.notices.push('补读指令无效，使用已取得的原文。')
-              break
-            }
-            const fingerprint = JSON.stringify(action)
-            if (action.tool !== 'continue' && visited.has(fingerprint)) break
-            visited.add(fingerprint)
-            status = document.read(action).slice(0, 300)
-            if (status) steps.push(status)
-          }
-          checkScope()
-        }
-        progress(intent === 'overview' ? '正在根据论文原文撰写讲解…' : '正在等待模型回答…')
-        const readingNotes = steps.length ? `\n\n应用补读结果（只能说明本次解析/读取覆盖了什么）：${JSON.stringify(steps).slice(0, 500)}` : ''
-        const history = wire(document ? readingNotes.trim() : undefined)
-        const tokens = wireTokens(history)
-        if (tokens > budget) throw new Error('本轮问题和引用超过此模型的上下文预算。请缩短问题或减少手动引用。')
-        if (document) {
-          document.receipt.inputTokens = tokens
-          document.receipt.inputChars = history.reduce((n, row) => n + row.content.length, 0)
-          document.receipt.notices.push(...steps)
-        }
-        const deadline = AbortSignal.timeout(75_000)
+        const papers = paperRefs(chat)
+        const context = buildContext({ papers, history: history.slice(chat.forgetBefore ?? 0), resolve: resolveRef, window: config.contextWindow })
+        const deadline = AbortSignal.timeout(turnTimeoutMs)
+        let result
         try {
-          signal.throwIfAborted()
-          recordRequest(history)
-          const result = await generate(config, history, AbortSignal.any([signal, deadline]), (delta) => {
-            if (document && delta.content && document.receipt.firstTextMs === undefined) document.receipt.firstTextMs = Date.now() - started
-            onDelta(delta)
-          }, 2048)
-          if (document && result.content && document.receipt.firstTextMs === undefined) document.receipt.firstTextMs = Date.now() - started
-          return { ...result, researchSteps: document ? undefined : [...new Set(steps)] }
+          result = await runAgent({
+            messages: context.messages, tools: config.backend !== 'pi' && papers.length ? toolSpecs : undefined,
+            step: modelStep(config), execute: (name, args) => runTool(papers, name, args),
+            sources: (found) => found.hits.flatMap((hit) => articles.anchorSource(hit.articleId, hit.blockId, `${paperAlias(chat, hit.articleId)}:${hit.blockId}`) ?? []),
+            emit: update, signal: AbortSignal.any([signal, deadline]),
+          })
         } catch (error) {
-          if (deadline.aborted && !signal.aborted) throw new Error(config.backend === 'tokenhub' ? '模型在 75 秒内未完成回答。可以重试，或在模型设置中测试连接。' : '模型在 75 秒内未完成回答。可以降低思考强度后重新生成，或先在模型设置中测试连接。')
+          if (deadline.aborted && !signal.aborted) throw new Error('回答超过 5 分钟仍未完成，已停止。可以重试，或把问题拆小。')
           throw error
         }
-      }, emit, local ? 'Margin · 本地' : modelLabel(config), run)
+        const parts = reply().parts ?? []
+        return {
+          content: answerText(parts), sources: citedSources(chat, parts, (articleId, blockId, id) => articles.anchorSource(articleId, blockId, id)),
+          researchRun: { identityVersion: researchPartner.version, provider: config.backend, model },
+          meta: { provider: config.backend, model, steps: result.steps, ms: Date.now() - started, contextTokens: result.lastInput ?? context.tokens, ...(result.firstTextMs !== undefined ? { firstTextMs: result.firstTextMs } : {}),
+            ...(result.usage ? { usage: result.usage } : {}), ...(result.stopped ? { stopped: result.stopped } : {}),
+            ...(papers.length && (result.noTools || config.backend === 'pi') ? { noTools: true } : {}) },
+        }
+      }, emit, modelLabel(config))
     }
 
     protocol.handle('margin', (request) => {
@@ -451,6 +278,27 @@ else {
     })
     handle('secrets:get', () => store.secrets())
     handle('secrets:set', (service: keyof Secrets, value: string) => { store.setSecret(service, value); if (service === 'mineru') articles.resume() })
+    handle('config:export', async () => {
+      const picked = await dialog.showSaveDialog(window!, { defaultPath: 'margin-config.json', filters: [{ name: 'JSON', extensions: ['json'] }] })
+      if (picked.canceled || !picked.filePath) return false
+      await writeFile(picked.filePath, configTemplate(store.get()), { encoding: 'utf8', mode: 0o600 })
+      return true
+    })
+    handle('config:import', async () => {
+      const picked = await dialog.showOpenDialog(window!, { title: '选择 Margin 配置文件', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] })
+      if (picked.canceled || !picked.filePaths[0]) return null
+      const file = picked.filePaths[0]
+      if (statSync(file).size > maxConfigBytes) throw new Error('配置文件过大，不是 Margin 配置文件。')
+      const parsed: ConfigImport = parseConfig(await readFile(file, 'utf8'), store.get())
+      if (!parsed.applied.length && !Object.keys(parsed.secrets).length) throw new Error(parsed.warnings[0] ?? '配置文件里没有可导入的内容。')
+      if (!await confirm('导入配置文件？', `将写入：${parsed.applied.join('、')}。留空的项目保持原值。导入后请删除这个 JSON 文件，密钥在里面是明文。`, '导入')) return null
+      const before = store.get().network.proxy
+      for (const [service, value] of Object.entries(parsed.secrets) as [keyof Secrets, string][]) store.setSecret(service, value)
+      const saved = store.save(parsed.settings)
+      if (saved.network.proxy !== before) await applyProxy(saved)
+      if (parsed.secrets.mineru) articles.resume()
+      return { file: basename(file), applied: parsed.applied, warnings: parsed.warnings }
+    })
     handle('settings:piAgentPath', () => piAgentDir(app.getPath('userData')))
     handle('settings:choosePiExecutable', async (reset?: boolean) => {
       let path = ''
@@ -519,37 +367,30 @@ else {
     // Chats
     handle('chat:list', () => chats.list())
     handle('chat:get', (id: string) => chats.get(id))
+    const checkPapers = (chat: Pick<Chat, 'projectId'>, ids: unknown) => {
+      if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && readablePaper(chat, id))) throw new Error('论文不可用，或不在当前项目内。')
+      return ids as string[]
+    }
     handle('chat:create', (input?: ChatInput) => {
       if (input?.projectId !== undefined && !projects.list().some((project) => project.id === input.projectId && (!input.articleId || project.articleIds.includes(input.articleId)))) throw new Error('项目不存在或不包含当前文章。')
       const allowed = allowedArticles(input?.projectId)
       if (allowed && Array.isArray(input?.refs) && input.refs.some((ref) => !validReference(ref) || !allowed.has(ref.articleId))) throw new Error('引用不在当前项目内。')
-      return chats.create(input ?? {}, resolveRef)
+      const paperIds = input?.paperIds !== undefined ? checkPapers({ projectId: input?.projectId }, input.paperIds)
+        : input?.articleId && readablePaper({ projectId: input.projectId }, input.articleId) ? [input.articleId] : []
+      return chats.create({ ...input, paperIds }, resolveRef)
     })
     handle('chat:rename', (id: string, title: string) => chats.rename(id, title))
     handle('chat:delete', async (id: string) => { if (await confirm(`删除对话「${chats.get(id).title}」？`, '删除后无法恢复。', '删除')) chats.remove(id) })
-    handle('chat:preview', (id: string, content: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => {
+    handle('chat:papers', (id: string, ids: string[]) => chats.setPapers(id, checkPapers(chats.get(id), ids)))
+    handle('chat:send', (id: string, content: string, refs: Reference[], options?: TurnOptions) => {
       const chat = chats.get(id)
-      const context = turnContext(chat, content, refs, options)
-      if (context.local) return { chars: 0, historyTurns: 0, added: [], local: true }
-      const previous = context.intent === 'greeting' || context.intent === 'paper-access' ? [] : chat.messages.filter((message) => !message.pending)
-      const resolve = turnResolver(context.intent, modelConfig(context.options))
-      const greeting = context.intent === 'greeting'
-      const message = chats.draft(chat, content, greeting ? [] : refs, resolve, greeting ? 'ask' : workflow, context.options, context.added)
-      const assembled = assembleTurn(chat, [...previous, message], context.intent, modelConfig(context.options), context.options.paperId)
-      const wire = assembled.wire()
-      return { chars: wire.reduce((n, row) => n + row.content.length, 0), historyTurns: Math.max(0, wire.filter((row) => row.role === 'user').length - 1), local: false,
-        reading: assembled.document?.receipt.mode, maySupplement: assembled.document?.maySupplement, tokens: wireTokens(wire), budget: assembled.budget,
-        added: assembled.document?.receipt.sources.slice(0, 12) ?? (message.sources ?? []).filter((source) => context.added.some((ref) => sameRef(ref, source.ref))) }
-    })
-    handle('chat:send', (id: string, content: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => {
-      const context = turnContext(chats.get(id), content, refs, options)
-      const config = modelConfig(context.options)
-      if (!context.local && (context.intent !== 'greeting' || context.options.modelId || config.backend === 'tokenhub') && config.backend !== 'pi' && !store.secret(config.backend)) {
-        throw new Error(`请先在设置 → 模型中填写 ${config.backend === 'tokenhub' ? 'TokenHub' : 'DeepSeek'} API Key。`)
-      }
-      const resolve = turnResolver(context.intent, config)
-      const { chat, replyId } = chats.addTurn(id, content, context.intent === 'greeting' ? [] : refs, resolve, context.local || context.intent === 'greeting' ? 'ask' : workflow, context.options, context.added)
-      startReply(id, replyId); return chat
+      const allowed = allowedArticles(chat.projectId)
+      if (!Array.isArray(refs) || (allowed && refs.some((ref) => !validReference(ref) || !allowed.has(ref.articleId)))) throw new Error('引用不在当前项目内。')
+      const config = modelConfig(cleanTurnOptions(options))
+      if (config.backend === 'pi' && !config.piEnabled) throw new Error('请先在设置 → 模型中配置本机 Pi。')
+      if (config.backend !== 'pi' && !store.secret(config.backend)) throw new Error(`请先在设置 → 模型中填写 ${config.backend === 'tokenhub' ? 'TokenHub' : 'DeepSeek'} API Key。`)
+      const turn = chats.addTurn(id, content, refs, resolveRef, options)
+      startReply(id, turn.replyId); return turn.chat
     })
     handle('chat:regenerate', (id: string) => { const { chat, replyId } = chats.retryTurn(id); startReply(id, replyId); return chat })
     handle('chat:stop', (id: string) => chats.stop(id))

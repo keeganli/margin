@@ -3,12 +3,30 @@ type ReleaseNote = {
   publishedOn: string | null
   channel: '试装版' | '正式版'
   features?: string[]
+  /** Concrete prompts that show what the version does. */
+  howToUse?: string[]
   fixes?: string[]
   maintenance?: string[]
 }
 
 /** Bundled, offline history. An undated entry is shown only for that installed version. */
 export const releaseNotes: readonly ReleaseNote[] = [
+  {
+    version: '0.2.8', publishedOn: null, channel: '试装版',
+    features: [
+      '研究搭档改为工具调用 Agent：模型自己查目录、搜索、按编号找公式图表、读原文和笔记，每轮最多 8 步。DeepSeek 与 TokenHub 使用原生工具调用，本机 Pi 按整篇或目录直发。',
+      '重做对话界面。每个对话读一篇论文，选择显示在对话顶部；回答按顺序显示思考过程、每一步读取和正文，出处以小数字标注并可跳回原文或 PDF 页；底部显示步数、token 用量、缓存命中和耗时。',
+      '上下文窗口可选 256K 或 1M，能放下的论文整篇发送，并放在固定位置以便服务商前缀缓存命中。输入 / 可用讲解全文、讲透选段、证据对比、准备复现和审稿人视角模板。',
+    ],
+    howToUse: [
+      '选一篇论文后直接问：「公式 (3) 是什么意思？」Agent 会自己找到公式和前后文，回答里的小数字可点回原文。',
+      '输入 /讲解全文，Agent 先看目录，再读关键章节，给出一条从问题到结论的主线。',
+      '选中一段原文点「问 Agent」，然后问「这个假设在我的数据上成立吗？」，它会结合你写的笔记和论文其他部分一起回答。',
+      '不想让论文进入上下文时，把对话的论文设为「不读论文」，它就按一般知识回答。',
+    ],
+    fixes: ['TokenHub 模型的思考过程在选了论文时也会显示。TokenHub 上下文不再按 8K 估算，整篇论文可以正常发送。'],
+    maintenance: ['设置 → 数据 新增「配置文件」：导入一个 JSON 文件即可设置 DeepSeek、TokenHub、MinerU、翻译的 Key、地址和模型（Key 为明文，导入后请删除该文件）；导出模板时 Key 留空。工作区左栏右上角新增隐藏按钮，快捷键 Mod+\\ 同样可用。停止快捷键提示按平台显示 ⌘ 或 Ctrl。', '移除对话顶部的搭档设置面板，讲解偏好和项目背景不再发送给模型。移除按关键词猜测意图和选段的旧逻辑、补读规划和发送前预览；旧对话打开后自动沿用最后一篇论文，回答照常显示。'],
+  },
   {
     version: '0.2.7', publishedOn: '2026-12-02', channel: '试装版',
     features: [

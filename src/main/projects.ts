@@ -13,7 +13,7 @@ export class Projects {
     const stored = existsSync(index) ? JSON.parse(readFileSync(index, 'utf8')) : { version: 1, projects: [] }
     if (stored.version !== 1 || !Array.isArray(stored.projects)) throw new Error('项目文件格式不受支持。')
     this.rows = stored.projects
-    this.preferences = { explanation: typeof stored.partner?.explanation === 'string' ? stored.partner.explanation.slice(0, 400) : '', wholePaperConsent: stored.partner?.wholePaperConsent === true }
+    this.preferences = { explanation: typeof stored.partner?.explanation === 'string' ? stored.partner.explanation.slice(0, 400) : '', wholePaperConsent: stored.partner?.wholePaperConsent !== false }
   }
 
   list(): Project[] {

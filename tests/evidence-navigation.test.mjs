@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { Articles } from '../src/main/articles.ts'
-import { assignSources, modelMessages } from '../src/main/chats.ts'
+import { assignSources } from '../src/main/chats.ts'
+import { buildContext } from '../src/main/agent/context.ts'
 import { useFetch } from '../src/main/mineru.ts'
 import { certifyRemap } from '../src/main/note-evidence.ts'
 import { rememberStop, returnStop } from '../src/shared/reading-history.ts'
@@ -111,7 +112,7 @@ test('re-parse keeps notes but refuses changed sources and never attributes to a
   assert.doesNotMatch(md, /Unrelated new result|第 7 页/)
   assert.match(articles.exportDocument(pdf, 'assets').markdown, /未能确认原文位置的笔记/)
   const messages = [{ role: 'user', content: 'Why?', sources: [source] }]
-  assert.match(modelMessages(messages, (row) => articles.resolve(row, 1000)).at(-1).content, /原来源已失效/)
+  assert.match(buildContext({ papers: [], history: messages, resolve: (row) => articles.resolve(row, 1000), window: 262144 }).messages.at(-1).content, /原来源已失效/)
 })
 
 test('certified remaps require a unique unchanged excerpt and do not assume a conflicting page', () => {

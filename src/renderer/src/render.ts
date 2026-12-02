@@ -52,7 +52,14 @@ export function renderBlock(block: Block, articleId: string, assets: Record<stri
 }
 
 /** Markdown from the model or the user, with `[S1]` citations turned into clickable chips. */
-export function renderMessage(content: string, sources: Set<string>): string {
+const citation = /\[((?:S\d{1,6}|P\d{1,2}:b-[a-z0-9]{1,8}(?:-\d{1,5})?)(?:\s*[,，;；]\s*(?:S\d{1,6}|P\d{1,2}:b-[a-z0-9]{1,8}(?:-\d{1,5})?))*)\]/g
+
+/**
+ * Markdown with clickable citations. `labels` maps a source ID (`S1`, or an anchor such as `P1:b-3f2a`) to
+ * the text shown on its chip. Anchors not yet resolved (still streaming) render as a quiet placeholder.
+ */
+export function renderMessage(content: string, labels: ReadonlySet<string> | ReadonlyMap<string, string>): string {
+  const label = (id: string) => labels instanceof Map ? labels.get(id) : (labels as ReadonlySet<string>).has(id) ? id : undefined
   const template = document.createElement('template')
   template.innerHTML = sanitize(markdown(content))
   for (const tag of template.content.querySelectorAll('.cite, [data-source]')) { tag.classList.remove('cite'); tag.removeAttribute('data-source') }
@@ -60,18 +67,29 @@ export function renderMessage(content: string, sources: Set<string>): string {
   const nodes: Text[] = []
   for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement?.closest('code, pre, .katex, button')) nodes.push(node as Text)
   for (const node of nodes) {
-    const matches = [...node.data.matchAll(/\[([SP]\d{1,6})\]/g)].filter((match) => sources.has(match[1]))
+    const matches = [...node.data.matchAll(citation)]
     if (!matches.length) continue
     const part = document.createDocumentFragment(); let end = 0
     for (const match of matches) {
+      const items = match[1].split(/\s*[,，;；]\s*/)
+      const known = items.filter((id) => label(id) !== undefined || id.includes(':'))
+      if (!known.length) continue
       part.append(node.data.slice(end, match.index))
-      const cite = document.createElement('button'); cite.type = 'button'; cite.className = 'cite'; cite.dataset.source = match[1]; cite.textContent = match[1]
-      part.append(cite); end = match.index + match[0].length
+      for (const id of known) {
+        const text = label(id)
+        if (text === undefined) { const dot = document.createElement('span'); dot.className = 'cite pending'; dot.textContent = '·'; part.append(dot); continue }
+        const cite = document.createElement('button'); cite.type = 'button'; cite.className = 'cite'; cite.dataset.source = id; cite.textContent = text
+        part.append(cite)
+      }
+      end = match.index + match[0].length
     }
     part.append(node.data.slice(end)); node.replaceWith(part)
   }
   return template.innerHTML
 }
+
+/** Answer text without citation anchors, for copying and saving as a note. */
+export const plainAnswer = (content: string) => content.replace(/\s?\[P\d{1,2}:b-[a-z0-9-]+(?:\s*[,，;；]\s*P\d{1,2}:b-[a-z0-9-]+)*\]/g, '')
 
 export function applyMarks(root: HTMLElement, marks: Mark[]): void {
   for (const mark of marks) {

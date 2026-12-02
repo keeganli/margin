@@ -13,7 +13,7 @@ export function ReleaseNotes() {
       <section key={note.version}>
         <h3>v{note.version} · {note.channel}{note.version === version && ' · 当前版本'}</h3>
         <p className="release-date">{note.publishedOn ? <>发布日期：<time dateTime={note.publishedOn}>{note.publishedOn}</time></> : '本机试装，尚未发布'}</p>
-        {([['新增功能', note.features], ['改进与修复', note.fixes], ['维护', note.maintenance]] as const).map(([label, items]) => items?.length ? (
+        {([['试一试', note.howToUse], ['新增功能', note.features], ['改进与修复', note.fixes], ['维护', note.maintenance]] as const).map(([label, items]) => items?.length ? (
           <div key={label}><h4>{label}</h4><ul>{items.map((item) => <li key={item}>{item}</li>)}</ul></div>
         ) : null)}
       </section>
