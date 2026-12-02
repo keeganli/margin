@@ -21,7 +21,7 @@ export function assignSources(messages: ChatMessage[], refs: Reference[], label:
   return refs.map((ref) => {
     const existing = known.find((s) => sameRef(s.ref, ref))
     const resolved = label(ref)
-    return { id: existing?.id ?? `S${++next}`, ref, label: resolved.label, ...(resolved.truncated ? { truncated: true } : {}) }
+    return { id: existing?.id ?? `S${++next}`, ref, label: resolved.label, ...(resolved.truncated ? { truncated: true } : {}), ...(resolved.location ? { location: resolved.location } : {}) }
   })
 }
 
@@ -47,7 +47,8 @@ export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) 
   for (const message of recent) {
     if (message.role === 'assistant') { if (message.content && !message.error) out.push({ role: 'assistant', content: message.content.slice(0, 6000) }); continue }
     const blocks = (message.sources ?? []).filter((s) => !sent.has(s.id)).flatMap((s) => {
-      const resolved = resolve(s.ref)
+      const current = resolve(s.ref)
+      const resolved = s.location && s.location !== current.location ? { label: s.label, text: '[原来源已失效，无法确认段落位置]' } : current
       if (message !== latest && latestIds.has(s.id) && resolved.text.length > 12000) return []
       sent.add(s.id)
       const text = message === recent.at(-1) || resolved.text.length <= 12000 ? resolved.text : `${resolved.text.slice(0, 12000)}\n[旧引用节选，非全文]`

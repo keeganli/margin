@@ -21,9 +21,10 @@ export function useReadingPosition(scroller: RefObject<HTMLDivElement | null>, i
     const children = root?.querySelector('article')?.children
     return root && children ? captureAnchor(root.scrollTop, max(root), children.length, (i) => box(root, children[i] as HTMLElement)) : undefined
   }
-  const position = () => typeof held.current === 'object' ? held.current : capture()
+  const position = () => held.current && typeof held.current === 'object' ? held.current : capture()
   const release = () => { correcting.current = false; held.current = undefined; expected.current = null }
-  const restore = (anchor: ReadingPosition) => {
+  const scrollPointer = (event: PointerEvent) => { if (event.target === scroller.current) release() }
+  const restore = (anchor: ReadingPosition, jump = false) => {
     const root = scroller.current
     if (!root) return
     correcting.current = true
@@ -34,7 +35,8 @@ export function useReadingPosition(scroller: RefObject<HTMLDivElement | null>, i
     })
     expected.current = root.scrollTop
     // Convert old pixel records at the first opportunity.
-    if (typeof anchor === 'number') held.current = capture()
+    if (typeof anchor === 'number' || (anchor?.blockId && !elementFor(root, anchor.blockId))) held.current = capture()
+    else if (jump) held.current = { ...anchor, ratio: max(root) ? root.scrollTop / max(root) : 0 }
     const current = position()
     if (current) latest.current?.(current)
   }
@@ -65,18 +67,18 @@ export function useReadingPosition(scroller: RefObject<HTMLDivElement | null>, i
     const afterImage = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(correct) }
     const key = (event: KeyboardEvent) => {
       if (!event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey &&
-        !((event.target as Element)?.closest?.('input,textarea,select,[contenteditable]')) &&
+        !((event.target as Element)?.closest?.('input,textarea,select,[contenteditable],dialog,[role="dialog"]')) &&
         ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) release()
     }
     root.addEventListener('load', afterImage, true)
     root.addEventListener('wheel', release, { passive: true })
     root.addEventListener('touchmove', release, { passive: true })
-    root.addEventListener('pointerdown', release)
+    root.addEventListener('pointerdown', scrollPointer)
     window.addEventListener('keydown', key)
     return () => {
       resize.disconnect(); cancelAnimationFrame(frame)
       root.removeEventListener('load', afterImage, true); root.removeEventListener('wheel', release)
-      root.removeEventListener('touchmove', release); root.removeEventListener('pointerdown', release); window.removeEventListener('keydown', key)
+      root.removeEventListener('touchmove', release); root.removeEventListener('pointerdown', scrollPointer); window.removeEventListener('keydown', key)
     }
   }, []) // DOM lifetime matches the keyed reader
   return { capture: position, elementFor, restore, reflow, release, scroll }

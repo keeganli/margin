@@ -1,18 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { markColors, type Article, type ArticleContent, type ArticleNote, type ContentItem, type Mark, type MarkColor, type TranslationState } from '../shared/articles'
+import { markColors, type Article, type ArticleContent, type ArticleNote, type ContentItem, type Mark, type MarkColor, type OriginalSource, type TranslationState } from '../shared/articles'
 import { blockSource, buildBlocks, legacyBlocks, remapBlock, type Block } from '../shared/blocks'
-import type { Reference } from '../shared/chat'
+import { validReference, type Reference, type Source } from '../shared/chat'
+import { certifyRemap, evidenceAt, noteMarkdown, quoteMarkdown, sectionAt } from './note-evidence'
 import { assetPattern, checkJob, download, publicUrl, submitUrl, uploadPdf, type Job, type ParseOptions } from './mineru'
 
-type Entry = Article & { format: 'pdf' | 'html'; job?: Job; notes: ArticleNote[]; marks: Mark[] }
+type Entry = Article & { format: 'pdf' | 'html'; job?: Job; reparsed?: boolean; notes: ArticleNote[]; marks: Mark[] }
 type Stored = { markdown: string; assets: Record<string, string>; contentList?: ContentItem[] }
-export type Resolved = { label: string; text: string; truncated?: boolean }
+export type Resolved = { label: string; text: string; truncated?: boolean; location?: string }
 const idPattern = /^[a-f0-9]{64}$/
 const blockPattern = /^b-[a-z0-9]{1,8}(?:-\d{1,5})?$/
-const summary = ({ job: _job, format: _format, notes: _notes, marks: _marks, ...article }: Entry): Article => article
+const summary = ({ job: _job, reparsed: _reparsed, notes: _notes, marks: _marks, ...article }: Entry): Article => article
+const invalidSource = () => new Error('来源段落已失效或无法确认，未跳转到其他段落。')
 const write = (file: string, data: string | Uint8Array) => {
   writeFileSync(`${file}.tmp`, data, { mode: 0o600 })
   renameSync(`${file}.tmp`, file)
@@ -24,9 +27,13 @@ export class Articles {
   private readonly running = new Set<string>()
   private readonly cache = new Map<string, { stored: Stored; blocks: Block[] }>()
   private readonly index: string
+  private readonly root: string
+  private readonly token: () => string
+  private readonly options: () => ParseOptions
   /** Called when an article becomes readable (first parse or re-parse). */
   onReady: (id: string) => void = () => {}
-  constructor(private readonly root: string, private readonly token: () => string, private readonly options: () => ParseOptions) {
+  constructor(root: string, token: () => string, options: () => ParseOptions) {
+    this.root = root; this.token = token; this.options = options
     mkdirSync(root, { recursive: true, mode: 0o700 })
     this.index = join(root, 'index.json')
     this.entries = existsSync(this.index) ? JSON.parse(readFileSync(this.index, 'utf8')).entries : []
@@ -100,12 +107,67 @@ export class Articles {
     return idPattern.test(id) && assetPattern.test(file) ? join(this.dir(id), 'images', file) : null
   }
 
-  saveNote(id: string, block: string, body: string, noteId?: string): ArticleNote {
+  originalSource(id: string): OriginalSource {
     const entry = this.ready(id)
-    if (!blockPattern.test(block) || typeof body !== 'string' || !body.trim() || body.length > 20000) throw new Error('请输入有效内容（最多 20,000 字符）。')
+    if (entry.source === 'url') return entry.url ? { kind: 'url' } : { kind: 'missing' }
+    const stat = statSync(join(this.dir(id), 'source.pdf'), { throwIfNoEntry: false })
+    return stat?.isFile() && stat.size > 0 && stat.size <= 200 * 1024 * 1024 ? { kind: 'local', length: stat.size } : { kind: 'missing' }
+  }
+  originalUrl(id: string): string {
+    const entry = this.ready(id)
+    if (entry.source !== 'url' || !entry.url) throw new Error('没有原始来源链接。')
+    return publicUrl(entry.url).href
+  }
+  async originalPdfRange(id: string, begin: number, end: number): Promise<Uint8Array> {
+    const source = this.originalSource(id)
+    if (source.kind !== 'local') throw new Error('找不到原始 PDF 的本地副本。')
+    if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end) || begin < 0 || end <= begin || end > source.length || end - begin > 1024 * 1024) throw new Error('无效的 PDF 读取范围。')
+    const file = await open(join(this.dir(id), 'source.pdf'), 'r').catch(() => { throw new Error('无法读取原始 PDF 的本地副本，文件可能已移动或丢失。') })
+    try {
+      const buffer = new Uint8Array(end - begin)
+      let offset = 0
+      while (offset < buffer.length) {
+        const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, begin + offset)
+        if (!bytesRead) throw new Error('原始 PDF 已更改或不完整。')
+        offset += bytesRead
+      }
+      return buffer
+    } finally { await file.close() }
+  }
+
+  sourceBlock(source: Source): string | undefined {
+    if (!source || !validReference(source.ref)) throw invalidSource()
+    const ref = source.ref
+    if (!this.entries.some((entry) => entry.id === ref.articleId && entry.status === 'ready')) throw new Error('这篇文章已不存在或尚未解析完成。')
+    const entry = this.migrate(this.ready(ref.articleId))
+    if (ref.kind === 'article') return undefined
+    const blocks = this.load(entry.id).blocks
+    const index = this.referenceIndex(entry, blocks, ref)
+    if (index < 0 || (source.location ? source.location !== this.location(blocks, index) : entry.reparsed)) throw invalidSource()
+    return blocks[index].id
+  }
+
+  saveAgentAnswer(source: Source, answer: string): ArticleNote {
+    if (typeof answer !== 'string' || !answer.trim() || answer.length > 20000) throw new Error('回答不能为空，且不超过 20,000 字符。')
+    const block = this.sourceBlock(source)
+    if (!block) throw invalidSource()
+    const entry = this.ready(source.ref.articleId)
+    const blocks = this.load(entry.id).blocks
+    const note: ArticleNote = { id: randomUUID(), block, body: '', answer: answer.trim(), evidence: { ...evidenceAt(entry, blocks, blocks.findIndex((b) => b.id === block)), recorded: true } }
+    this.patch(entry.id, { notes: [...entry.notes, note] })
+    return note
+  }
+
+  saveNote(id: string, block: string, body: string, noteId?: string): ArticleNote {
+    const entry = this.migrate(this.ready(id))
+    const blocks = this.load(id).blocks
+    const index = blocks.findIndex((b) => b.id === block)
+    if (index < 0 || typeof body !== 'string' || !body.trim() || body.length > 20000) throw new Error('请输入有效内容（最多 20,000 字符），并选择仍可定位的段落。')
     const previous = noteId && entry.notes.find((note) => note.id === noteId && note.block === block)
     if (noteId && !previous) throw new Error('找不到这条笔记。')
-    const note = { id: previous ? previous.id : randomUUID(), block, body: body.trim(), ...(previous && previous.body === body.trim() ? { answer: previous.answer } : {}) }
+    const note: ArticleNote = previous
+      ? { ...previous, body: body.trim(), answer: previous.body === body.trim() || !previous.body ? previous.answer : undefined }
+      : { id: randomUUID(), block, body: body.trim(), evidence: { ...evidenceAt(entry, blocks, index), recorded: true } }
     this.patch(id, { notes: previous ? entry.notes.map((row) => row.id === note.id ? note : row) : [...entry.notes, note] })
     return note
   }
@@ -157,16 +219,11 @@ export class Articles {
 
   /** Text for a chat reference. Long articles fall back to outline + abstract. */
   resolve(ref: Reference, fullTextLimit: number): Resolved {
-    const entry = this.entries.find((row) => row.id === ref.articleId)
-    if (!entry || entry.status !== 'ready') return { label: '已删除的文章', text: '[该文章已不存在或尚未解析完成]' }
+    const row = this.entries.find((entry) => entry.id === ref.articleId)
+    if (!row || row.status !== 'ready') return { label: '已删除的文章', text: '[该文章已不存在或尚未解析完成]' }
+    const entry = this.migrate(row)
     const blocks = this.load(entry.id).blocks
     const title = entry.title
-    const locate = (blockId: string) => {
-      const index = blocks.findIndex((b) => b.id === blockId)
-      if (index < 0) return null
-      const heading = blocks.slice(0, index + 1).reverse().find((b) => b.kind === 'heading' && (b.depth ?? 1) > 1)
-      return { block: blocks[index], where: heading ? heading.text : title }
-    }
     if (ref.kind === 'article') {
       const full = blocks.map(blockSource).join('\n\n')
       if (full.length <= fullTextLimit) return { label: title, text: full }
@@ -176,19 +233,27 @@ export class Articles {
         .map(blockSource).join('\n\n')
       return { label: title, truncated: true, text: `[全文约 ${full.length} 字符，超过发送上限，仅提供目录和摘要。需要细节时请引用具体段落。]\n\n## 目录\n${outline}\n\n## 摘要\n${abstract}` }
     }
+    const index = this.referenceIndex(entry, blocks, ref)
+    const block = blocks[index], where = block ? sectionAt(blocks, index) ?? title : ''
+    const location = block ? this.location(blocks, index) : undefined
     if (ref.kind === 'note') {
       const note = entry.notes.find((row) => row.id === ref.noteId)
       if (!note) return { label: '已删除的笔记', text: '[该笔记已不存在]' }
-      const found = locate(note.block)
-      return { label: `笔记：${clip(note.body, 24)}`, text: `用户笔记：${note.body}${note.answer ? `\n助手此前的讲解：${note.answer}` : ''}${found ? `\n\n笔记所在段落（${found.where}）：\n${blockSource(found.block)}` : ''}` }
+      return { label: `笔记：${clip(note.body || 'AI 回答', 24)}`, location, text: `${note.body ? `用户笔记：${note.body}` : ''}${note.answer ? `\n助手此前的讲解：${note.answer}` : ''}${block ? `\n\n笔记所在段落（${where}）：\n${blockSource(block)}` : '\n[笔记的原文位置无法确认]'}` }
     }
-    const found = locate(ref.blockId)
-    if (!found) return { label: '已失效的段落', text: '[该段落在重新解析后已不存在]' }
-    if (ref.kind === 'quote') {
-      return { label: `“${clip(ref.text.replace(/\s+/g, ' '), 28)}”`, text: `摘录（${title} · ${found.where}）：\n${ref.text}` }
-    }
-    return { label: `${clip(title, 18)} · ${clip(found.block.kind === 'heading' ? found.block.text : found.where, 24)}`,
-      text: `${title} · ${found.where}\n\n${blockSource(found.block)}` }
+    if (!block) return { label: '已失效的段落', text: '[该段落在重新解析后已不存在]' }
+    if (ref.kind === 'quote') return { label: `“${clip(ref.text.replace(/\s+/g, ' '), 28)}”`, location, text: `摘录（${title} · ${where}）：\n${ref.text}` }
+    return { label: `${clip(title, 18)} · ${clip(block.kind === 'heading' ? block.text : where, 24)}`, location, text: `${title} · ${where}\n\n${blockSource(block)}` }
+  }
+
+  private referenceIndex(entry: Entry, blocks: Block[], ref: Exclude<Reference, { kind: 'article' }>): number {
+    const note = ref.kind === 'note' ? entry.notes.find((row) => row.id === ref.noteId) : undefined
+    const id = ref.kind !== 'note' ? ref.blockId : note?.uncertain ? undefined : note?.block
+    return blocks.findIndex((block) => block.id === id)
+  }
+  private location(blocks: Block[], index: number): string {
+    const block = blocks[index]
+    return createHash('sha256').update(JSON.stringify([block.id, block.kind, blockSource(block), block.page, sectionAt(blocks, index)])).digest('hex')
   }
 
   /** Markdown with the article text, the user's notes, answers and highlighted excerpts. */
@@ -202,19 +267,21 @@ export class Articles {
       images.add(file)
       return `![${alt.replace(/[[\]]/g, '')}](${encodeURIComponent(assetDir)}/${file})`
     }
-    const out: string[] = []
-    for (const block of blocks) {
+    const out: string[] = [`**题名**：${entry.title}`]
+    if (entry.url) out.push(`**来源链接**：<${entry.url.replace(/[<>]/g, encodeURIComponent)}>`)
+    for (const [index, block] of blocks.entries()) {
       if (block.kind === 'figure') {
         out.push([...(block.panels ?? []).map((panel) => image(panel.src, panel.label)), block.caption ? `*${block.caption}*` : '', block.footnote ?? ''].filter(Boolean).join('\n\n'))
       } else if (block.kind === 'table') out.push([block.caption ? `**${block.caption}**` : '', block.md, block.footnote ?? ''].filter(Boolean).join('\n\n'))
       else if (block.kind === 'callout') out.push(`> **${block.md}**`)
       else out.push(block.md.replace(/(!\[[^\]]*\]\()<?([^\s)>]+)>?\)/g, (match, _head: string, src: string) => image(src) || match))
-      const quote = (text: string) => text.split('\n').map((line) => `> ${line}`).join('\n')
-      for (const mark of entry.marks) if (mark.block === block.id && mark.text) out.push(quote(`**${({ bold: '加粗', underline: '划线', highlight: '高亮', color: '标色' } as const)[mark.kind]}**：${mark.text}`))
-      for (const note of entry.notes.filter((row) => row.block === block.id)) {
-        out.push(quote(`**笔记**：${note.body}${note.answer ? `\n\n**Agent**：${note.answer}` : ''}`))
+      for (const mark of entry.marks) if (mark.block === block.id && mark.text) out.push(quoteMarkdown(`**${({ bold: '加粗', underline: '划线', highlight: '高亮', color: '标色' } as const)[mark.kind]}**：${mark.text}`))
+      for (const note of entry.notes.filter((row) => row.block === block.id && !row.uncertain)) {
+        out.push(quoteMarkdown(noteMarkdown(entry, note, evidenceAt(entry, blocks, index))))
       }
     }
+    const unplaced = entry.notes.filter((note) => note.uncertain || !blocks.some((b) => b.id === note.block))
+    if (unplaced.length) out.push('## 未能确认原文位置的笔记', ...unplaced.map((note) => quoteMarkdown(noteMarkdown(entry, { ...note, uncertain: true }))))
     return { markdown: `${out.join('\n\n')}\n`, images: [...images] }
   }
 
@@ -227,10 +294,8 @@ export class Articles {
       const blocks = this.load(entry.id).blocks
       parts.push(`## ${entry.title}`, '')
       for (const note of migrated.notes) {
-        const block = blocks.find((b) => b.id === note.block)
-        if (block) parts.push(`> ${clip(block.text, 300)}`, '')
-        parts.push(note.body, '')
-        if (note.answer) parts.push(`**Agent**：${note.answer}`, '')
+        const index = blocks.findIndex((b) => b.id === note.block)
+        parts.push('---', '', noteMarkdown(entry, { ...note, uncertain: note.uncertain || index < 0 }, index >= 0 ? evidenceAt(entry, blocks, index) : undefined), '')
       }
     }
     return parts.join('\n')
@@ -251,8 +316,14 @@ export class Articles {
     if (!entry.notes.some((n) => legacy.test(n.block)) && !entry.marks.some((m) => legacy.test(m.block))) return entry
     const { stored, blocks } = this.load(entry.id)
     const old = new Map(legacyBlocks(stored.markdown).map((b) => [b.id, b.text]))
-    const fallback = blocks.find((b) => b.kind !== 'heading')?.id ?? blocks[0].id
-    const notes = entry.notes.map((note) => legacy.test(note.block) ? { ...note, block: remapBlock(old.get(note.block), blocks)?.id ?? fallback } : note)
+    const notes = entry.notes.map((note) => {
+      if (!legacy.test(note.block)) return note
+      const text = old.get(note.block)
+      const exact = text && blocks.filter((block) => block.text === text)
+      const match = exact && exact.length === 1 ? exact[0] : undefined
+      const evidence = match ? evidenceAt(entry, blocks, blocks.indexOf(match)) : text ? { excerpt: text.slice(0, 3000) } : undefined
+      return { ...note, block: match?.id ?? '', uncertain: !match, evidence: note.evidence ?? evidence }
+    })
     // Character offsets only survive if the block text still starts the same way.
     const marks = entry.marks.flatMap((mark) => {
       if (!legacy.test(mark.block)) return [mark]
@@ -316,6 +387,7 @@ export class Articles {
         const dir = this.dir(id)
         // Layout before the re-parse, used to re-anchor notes afterwards.
         const before = this.get(id).reparsing && existsSync(join(dir, 'content.json')) ? this.load(id).blocks : null
+        if (before) this.migrate(this.get(id))
         mkdirSync(join(dir, 'images'), { recursive: true, mode: 0o700 })
         for (const image of images) write(join(dir, 'images', image.file), image.bytes)
         const stored: Stored = { markdown, assets, ...(contentList ? { contentList } : {}) }
@@ -328,11 +400,15 @@ export class Articles {
           patch.title = heading || current.title
         }
         if (before) {
-          // Re-anchor notes and marks onto the new layout by matching block text.
           const blocks = this.load(id).blocks
+          patch.reparsed = true
+          patch.notes = current.notes.map((note) => {
+            if (note.uncertain) return note
+            const index = before.findIndex((block) => block.id === note.block)
+            const match = certifyRemap(before[index], before, blocks)
+            return { ...note, block: match?.id ?? '', uncertain: !match, evidence: note.evidence ?? (index >= 0 ? evidenceAt(current, before, index) : undefined) }
+          })
           const text = new Map(before.map((b) => [b.id, b.text]))
-          const fallback = blocks.find((b) => b.kind !== 'heading')?.id ?? blocks[0].id
-          patch.notes = current.notes.map((note) => ({ ...note, block: blocks.some((b) => b.id === note.block) ? note.block : remapBlock(text.get(note.block), blocks)?.id ?? fallback }))
           patch.marks = current.marks.filter((mark) => blocks.some((b) => b.id === mark.block && b.text === text.get(mark.block)))
         }
         this.patch(id, patch)

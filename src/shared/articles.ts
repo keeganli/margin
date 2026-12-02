@@ -1,4 +1,4 @@
-import type { Chat, ChatEvent, ChatInput, ChatSummary, Reference } from './chat'
+import type { Chat, ChatEvent, ChatInput, ChatSummary, Reference, Source } from './chat'
 import type { Settings } from './settings'
 import type { Project, ProjectInput } from './projects'
 import type { Workflow } from './workflows'
@@ -8,7 +8,7 @@ import type { ContextPreview, TurnOptions } from './paper-agent'
 export type TranslationState = { status: 'running' | 'done' | 'failed' | 'stopped'; done: number; total: number; detail?: string; target: string }
 export type ArticleStatus = 'queued' | 'uploading' | 'parsing' | 'downloading' | 'ready' | 'failed'
 export type Article = {
-  id: string; title: string; source: 'pdf' | 'url'; url?: string; created: number
+  id: string; title: string; source: 'pdf' | 'url'; format?: 'pdf' | 'html'; url?: string; created: number
   status: ArticleStatus; detail?: string
   /** True while a re-parse runs on an article that is still readable. */
   reparsing?: boolean
@@ -19,7 +19,9 @@ export const markColors = ['yellow', 'green', 'blue', 'pink', 'purple', 'red'] a
 export type MarkColor = typeof markColors[number]
 export type MarkKind = 'bold' | 'underline' | 'highlight' | 'color'
 export type Mark = { id: string; block: string; start: number; end: number; kind: MarkKind; color?: MarkColor; text?: string }
-export type ArticleNote = { id: string; block: string; body: string; answer?: string }
+export type NoteEvidence = { section?: string; page?: number; excerpt: string; recorded?: boolean }
+export type ArticleNote = { id: string; block: string; body: string; answer?: string; evidence?: NoteEvidence; uncertain?: boolean }
+export type OriginalSource = { kind: 'local'; length: number } | { kind: 'url' } | { kind: 'missing' }
 /** One item of MinerU's `content_list.json` (V1); kept loosely typed because fields vary by backend. */
 export type ContentItem = Record<string, unknown> & { type: string }
 export type ArticleContent = {
@@ -43,6 +45,11 @@ export interface MarginAPI {
   rename(id: string, title: string): Promise<void>
   remove(id: string): Promise<void>
   read(id: string): Promise<ArticleContent>
+  sourceBlock(source: Source): Promise<string | undefined>
+  originalSource(id: string): Promise<OriginalSource>
+  originalPdfRange(id: string, begin: number, end: number): Promise<Uint8Array>
+  openOriginalUrl(id: string): Promise<void>
+  saveAgentAnswer(source: Source, answer: string): Promise<ArticleNote>
   saveNote(id: string, block: string, body: string, noteId?: string): Promise<ArticleNote>
   deleteNote(id: string, noteId: string): Promise<void>
   explain(id: string, noteId: string): Promise<ArticleNote>
@@ -54,6 +61,7 @@ export interface MarginAPI {
   translate(id: string, restart?: boolean): Promise<void>
   cancelTranslation(id: string): Promise<void>
 
+  version(): Promise<string>
   settings(): Promise<Settings>
   saveSettings(settings: Settings): Promise<Settings>
   secrets(): Promise<Secrets>

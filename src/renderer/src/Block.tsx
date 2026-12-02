@@ -52,7 +52,7 @@ export const BlockView = memo(function BlockView({ block, articleId, assets, mar
       )}
       {showNotes && notes.map((note) => editing === note.id ? null : (
         <div className="note" key={note.id}>
-          <p>{note.body}</p>
+          {note.body && <p>{note.body}</p>}
           {note.answer && <div className="answer"><Bot size={13} /><p>{note.answer}</p></div>}
           <div className="note-actions">
             <button title="编辑" onClick={() => { setEditing(note.id); setDraft(note.body) }}><Pencil size={13} /></button>

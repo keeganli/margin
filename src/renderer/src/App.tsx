@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FileText, Languages, Pause, Play, Library, Link, ListTree, Maximize2, MessageSquareText, MessagesSquare, NotebookPen, PanelRight, Pencil, Plus, RefreshCw, Search, Settings as SettingsIcon, Trash2, Upload, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, Download, FileText, Languages, Pause, Play, Library, Link, ListTree, Maximize2, MessageSquareText, MessagesSquare, NotebookPen, PanelRight, Pencil, Plus, RefreshCw, Search, Settings as SettingsIcon, Trash2, Upload, X } from 'lucide-react'
 import 'katex/dist/katex.min.css'
 import type { Article, ArticleContent, ArticleNote, Secrets, Translations } from '../../shared/articles'
 import { buildBlocks } from '../../shared/blocks'
 import type { ReadingPosition } from '../../shared/reading-position'
+import { rememberStop, returnStop, type ReadingStop } from '../../shared/reading-history'
 import type { Chat, ChatEvent, ChatMessage, ChatSummary, Reference, Source } from '../../shared/chat'
 import type { Project, ProjectInput } from '../../shared/projects'
 import { answerMarkdown, workflows, type Workflow } from '../../shared/workflows'
@@ -74,7 +75,9 @@ export function App() {
   const [urlForm, setUrlForm] = useState<{ url: string; format: 'pdf' | 'html' } | null>(null)
   const [palette, setPalette] = useState(false)
   const [rename, setRename] = useState<Rename | null>(null)
-  const [scrollTarget, setScrollTarget] = useState<{ id: string; block: string } | null>(null)
+  const [scrollTarget, setScrollTarget] = useState<({ id: string; block?: string; from?: ReadingStop } | { id: string; back: ReadingStop } ) | null>(null)
+  const [history, setHistory] = useState<ReadingStop[]>([])
+  const sourceRequest = useRef(0)
   const [prefersDark, setPrefersDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
   const reader = useRef<ReaderHandle>(null)
   const panelScroll = useRef<Record<string, ReadingPosition> | null>(null)
@@ -164,12 +167,35 @@ export function App() {
     setSettingsOpen(false)
     setLayout((before) => openTab(before, scope, item))
   }, [workspace])
-  const openArticle = useCallback((id: string, target?: string) => {
-    const scope = project && !project.articleIds.includes(id) ? libraryWorkspace : workspace
+  const articleScope = useCallback((id: string) => project && !project.articleIds.includes(id) ? libraryWorkspace : workspace, [project, workspace])
+  const openArticle = useCallback((id: string) => {
+    const scope = articleScope(id)
+    sourceRequest.current++
     if (scope !== workspace) setDock({ open: false, chatId: null })
-    setScrollTarget(target ? { id, block: target } : null)
+    setScrollTarget(null)
     openWorkspaceTab({ kind: 'article', id }, scope)
-  }, [workspace, project, openWorkspaceTab])
+  }, [workspace, articleScope, openWorkspaceTab])
+  const startStop = useCallback((): ReadingStop | undefined => {
+    const anchor = reader.current?.position()
+    return articleId && anchor ? { workspace, articleId, anchor } : undefined
+  }, [articleId, workspace])
+  const jumpBlock = (block: string) => {
+    sourceRequest.current++
+    setError('')
+    if (articleId) setScrollTarget({ id: articleId, block, from: startStop() })
+  }
+  const returnToReading = () => {
+    sourceRequest.current++
+    const { stop, remaining } = returnStop(history, (row) => articles.some((a) => a.id === row.articleId && a.status === 'ready'))
+    setHistory(remaining)
+    if (!stop) { setError('刚才阅读的文章已不可用。'); return }
+    const scope = projects.some((p) => p.id === stop.workspace && p.articleIds.includes(stop.articleId)) ? stop.workspace : libraryWorkspace
+    if (scope !== workspace) setDock({ open: false, chatId: null })
+    setError('')
+    setScrollTarget({ id: stop.articleId, back: stop })
+    openWorkspaceTab({ kind: 'article', id: stop.articleId }, scope)
+  }
+  useLayoutEffect(() => { sourceRequest.current++ }, [view.type, articleId, view.type === 'chat' ? view.id : null, workspace])
   const showWorkspace = useCallback((id: string) => {
     setSettingsOpen(false); setScrollTarget(null); setTab('library'); setQuery('')
     setLayout((before) => ({ ...before, active: id }))
@@ -200,11 +226,17 @@ export function App() {
     const next = await api.projects(); setProjects(next)
     setLayout((before) => pruneLayout(before, catalog(next, articles, chatList)))
   })
-  useEffect(() => {
-    if (!scrollTarget || !content || view.type !== 'article' || scrollTarget.id !== view.id) return
-    const timer = setTimeout(() => { reader.current?.scrollTo(scrollTarget.block); setScrollTarget(null) }, 60)
-    return () => clearTimeout(timer)
-  }, [scrollTarget, content, view])
+  useLayoutEffect(() => {
+    if (!scrollTarget || !content || scrollTarget.id !== articleId || !reader.current) return
+    if ('back' in scrollTarget) {
+      reader.current.restore(scrollTarget.back.anchor)
+    } else if (scrollTarget.block && !reader.current.scrollTo(scrollTarget.block)) {
+      setError('来源段落已失效，未跳转到其他段落。')
+    } else {
+      setHistory((previous) => rememberStop(previous, scrollTarget.from))
+    }
+    setScrollTarget(null)
+  }, [scrollTarget, content, articleId])
   // Re-parse finished: reload the open article so the new layout and re-anchored notes show.
   const reparsing = active?.reparsing
   const previous = useRef({ id: articleId, reparsing })
@@ -293,34 +325,32 @@ export function App() {
     return `${clip(title, 14)} · ${clip(index?.blocks.find((b) => b.id === ref.blockId)?.text ?? '段落', 22)}`
   }, [articles])
   const openSource = useCallback((source: Source, fromChat?: string) => run(async () => {
-    const ref = source.ref
-    if (!articles.some((a) => a.id === ref.articleId && a.status === 'ready')) throw new Error('这篇文章已不存在或尚未解析完成。')
-    let target: string | undefined
-    if (ref.kind === 'block' || ref.kind === 'quote') target = ref.blockId
-    if (ref.kind === 'note') target = (await loadIndex(ref.articleId))?.notes.find((n) => n.id === ref.noteId)?.block
-    if (fromChat) setDock({ open: true, chatId: fromChat })
-    await openArticle(ref.articleId, target)
-  }), [run, articles, loadIndex, openArticle])
+    const { articleId: id } = source.ref
+    const request = ++sourceRequest.current
+    const from = startStop()
+    let block: string | undefined
+    try { block = await api.sourceBlock(source) } catch (error) { if (request === sourceRequest.current) throw error; return }
+    if (request !== sourceRequest.current) return
+    const scope = articleScope(id)
+    if (scope !== workspace) setDock({ open: false, chatId: null })
+    else if (fromChat) setDock({ open: true, chatId: fromChat })
+    // Whole-article sources can return too, but do not invent a paragraph target.
+    if (block || from?.articleId !== id) setScrollTarget({ id, block, from })
+    openWorkspaceTab({ kind: 'article', id }, scope)
+  }), [run, startStop, articleScope, workspace, openWorkspaceTab])
   const saveAnswer = useCallback((message: ChatMessage, chat: Chat) => run(async () => {
     const position = chat.messages.findIndex((m) => m.id === message.id)
     const asked = [...chat.messages.slice(0, position)].reverse().find((m) => m.role === 'user')?.sources ?? []
-    const candidates = [...asked, ...chat.messages.flatMap((m) => m.sources ?? [])]
-    let target: { articleId: string; blockId: string } | null = null
-    for (const source of candidates) {
-      const ref = source.ref
-      if (ref.kind === 'block' || ref.kind === 'quote') { target = { articleId: ref.articleId, blockId: ref.blockId }; break }
-      if (ref.kind === 'note') {
-        const block = (await loadIndex(ref.articleId))?.notes.find((n) => n.id === ref.noteId)?.block
-        if (block) { target = { articleId: ref.articleId, blockId: block }; break }
-      }
-    }
-    if (!target) throw new Error('这条回答没有引用具体段落，无法确定存放位置。请先引用段落或摘录。')
-    const output = answerMarkdown(message.content, new Set(asked.map((source) => source.id)))
-    const note = await api.saveNote(target.articleId, target.blockId, `Agent：${output}`.slice(0, 20000))
-    indexCache.current.delete(target.articleId)
-    updateLoaded(target.articleId, (c) => ({ ...c, notes: [...c.notes, note] }))
+    const output = answerMarkdown(message.content, new Set(asked.map((row) => row.id)))
+    const candidates = asked.filter((row) => row.ref.kind !== 'article')
+    const ids = [...output.matchAll(/\[(S\d+)\]/g)].map((match) => match[1])
+    const source = ids.map((id) => candidates.find((row) => row.id === id)).find(Boolean) ?? (candidates.length === 1 ? candidates[0] : undefined)
+    if (!source) throw new Error('这轮回答没有可确认的段落出处。请先引用一个具体段落或摘录。')
+    const note = await api.saveAgentAnswer(source, output.slice(0, 20000))
+    indexCache.current.delete(source.ref.articleId)
+    updateLoaded(source.ref.articleId, (c) => ({ ...c, notes: [...c.notes, note] }))
     notify('已存为笔记')
-  }), [run, loadIndex, notify, updateLoaded])
+  }), [run, notify, updateLoaded])
 
   const updateSettings = useCallback((next: Prefs) => {
     setSettings(next)
@@ -469,9 +499,9 @@ export function App() {
           </nav>
           <label className="search"><Search size={13} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索" />{query && <button onClick={() => setQuery('')}><X size={12} /></button>}</label>
           <div className="list">
-            {tab === 'toc' && content && (toc.length ? toc.map((b) => <button key={b.id} className={`row depth-${b.depth ?? 1}`} style={{ paddingLeft: 10 + ((b.depth ?? 1) - 1) * 12 }} onClick={() => { if (articleId) setScrollTarget({ id: articleId, block: b.id }) }}>{b.text}</button>) : <p className="empty">没有目录项</p>)}
+            {tab === 'toc' && content && (toc.length ? toc.map((b) => <button key={b.id} className={`row depth-${b.depth ?? 1}`} style={{ paddingLeft: 10 + ((b.depth ?? 1) - 1) * 12 }} onClick={() => jumpBlock(b.id)}>{b.text}</button>) : <p className="empty">没有目录项</p>)}
             {tab === 'notes' && content && (noteRows.length ? noteRows.map((n) => (
-              <button key={n.id} className="row note-row" onClick={() => { if (articleId) setScrollTarget({ id: articleId, block: n.block }) }}><small>{clip(blockMap.get(n.block)?.text ?? '', 40)}</small>{clip(n.body, 120)}</button>)) : <p className="empty">还没有批注</p>)}
+              <button key={n.id} className="row note-row" onClick={() => n.uncertain ? setError('这条笔记的来源段落已失效，未跳转到其他段落。') : jumpBlock(n.block)}><small>{n.uncertain || !blockMap.has(n.block) ? '原文位置未确认' : clip(blockMap.get(n.block)?.text ?? '', 40)}</small>{clip(n.body || n.answer || '', 120)}</button>)) : <p className="empty">还没有批注</p>)}
             {tab === 'library' && (shelf.length ? shelf.map((a) => (
               <div key={a.id} className={`row lib${a.id === articleId && view.type === 'article' ? ' on' : ''}`}>
                 {renameInput('article', a.id) ?? <button className="lib-open" disabled={a.status !== 'ready'} onClick={() => void openArticle(a.id)} onDoubleClick={() => setRename({ kind: 'article', id: a.id, value: a.title })}><FileText size={13} /><span>{a.title}</span></button>}
@@ -504,6 +534,7 @@ export function App() {
           onOpen={(item) => item.kind === 'article' ? openArticle(item.id) : openChat(item.id)} onNewChat={createAndOpenChat} />
         <header className="bar workspace-tools">
           <strong className="title">{title}</strong>
+          {history.length > 0 && <button className="tool-text" title="返回刚才的位置" aria-label="返回刚才的位置" onClick={returnToReading}><ArrowLeft size={14} />返回刚才的位置</button>}
           {view.type === 'article' && content && <>
             <div className="segmented view-switch" role="group" aria-label="阅读视图">{views.map(([mode, label]) => (
               <button key={mode} className={settings.reading.view === mode ? 'on' : ''} title={`${label}（${displayCombo(settings.shortcuts.cycleView)} 切换）`} onClick={() => setView2(mode)}>{label}</button>))}</div>
@@ -537,8 +568,8 @@ export function App() {
         {view.type === 'project' && project && <ProjectHome project={project} articles={projectArticles}
           onOpen={(id) => void openArticle(id)} onEdit={() => setProjectEditor({ project })} onDelete={() => deleteProject(project.id)} />}
         {view.type === 'article' && !content && <div className="blank"><p>{active ? (active.status === 'ready' ? '加载中…' : `${statusText[active.status]} ${active.detail ?? ''}`) : ''}</p></div>}
-        {view.type === 'article' && content && articleId && (
-          <Reader key={`${workspace}:${articleId}`} ref={reader} articleId={articleId} initialScroll={panelScroll.current![`${workspace}:${articleId}`]}
+        {view.type === 'article' && content && articleId && active && (
+          <Reader key={`${workspace}:${articleId}`} ref={reader} articleId={articleId} article={active} initialScroll={panelScroll.current![`${workspace}:${articleId}`]}
             onScrollPosition={(offset) => saveScroll(`${workspace}:${articleId}`, offset)} content={content} blocks={blocks} notesCollapsed={settings.reading.notesCollapsed}
             translations={translations} view={settings.reading.view} translating={ts?.status === 'running'}
             onChange={(update) => updateLoaded(articleId, update)} onQuote={onQuote} onContinue={onContinue} onError={setError} />
