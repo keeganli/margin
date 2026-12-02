@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, session, shell } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
@@ -221,6 +221,7 @@ else {
     })
 
     // Articles
+    handle('app:version', () => app.getVersion())
     handle('article:list', () => articles.list())
     handle('article:pdf', async () => {
       if (!store.secret('mineru')) throw new Error('请先在设置 → 解析中填写 MinerU API Key。')
@@ -239,6 +240,11 @@ else {
       if (await confirm(`删除「${articles.title(id)}」？`, '解析结果、译文、笔记和标记会一起删除，且无法恢复。对话中对它的引用会失效。', '删除')) { translator.stop(id); articles.remove(id); projects.detachArticle(id) }
     })
     handle('article:read', (id: string) => articles.read(id))
+    handle('article:sourceBlock', (source: Parameters<Articles['sourceBlock']>[0]) => articles.sourceBlock(source))
+    handle('article:originalSource', (id: string) => articles.originalSource(id))
+    handle('article:originalPdfRange', (id: string, begin: number, end: number) => articles.originalPdfRange(id, begin, end))
+    handle('article:copyOriginalUrl', (id: string) => clipboard.writeText(articles.originalUrl(id)))
+    handle('article:saveAgentAnswer', (source: Parameters<Articles['saveAgentAnswer']>[0], answer: string) => articles.saveAgentAnswer(source, answer))
     handle('article:note', (id: string, block: string, body: string, noteId?: string) => articles.saveNote(id, block, body, noteId))
     handle('article:deleteNote', (id: string, noteId: string) => articles.deleteNote(id, noteId))
     handle('article:mark', (id: string, mark: Omit<Mark, 'id'>) => articles.mark(id, mark))

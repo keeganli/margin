@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, FolderOpen, Keyboard, Languages, Monitor, Moon, Network, Palette, Sparkles, Sun, BookOpen, Database, FileSearch } from 'lucide-react'
+import { Check, ClipboardList, FolderOpen, Keyboard, Languages, Monitor, Moon, Network, Palette, Sparkles, Sun, BookOpen, Database, FileSearch } from 'lucide-react'
 import type { Secrets } from '../../shared/articles'
 import { defaultSettings, languages, pageWidths, targetLanguages, shortcutLabels, uiFonts, validBaseUrl, validPiModel, validProxy, type Settings as Prefs, type ShortcutAction } from '../../shared/settings'
 import { api, errorText, mac } from './api'
 import { Manual } from './Manual'
+import { ReleaseNotes } from './ReleaseNotes'
 import { comboOf, displayCombo } from './shortcuts'
 
-type Section = 'appearance' | 'reading' | 'model' | 'translation' | 'parsing' | 'network' | 'data' | 'shortcuts' | 'manual'
+type Section = 'appearance' | 'reading' | 'model' | 'translation' | 'parsing' | 'network' | 'data' | 'shortcuts' | 'manual' | 'releases'
 const sections: [Section, string, typeof Palette][] = [
   ['appearance', '外观', Palette], ['reading', '阅读', BookOpen], ['model', '模型', Sparkles], ['translation', '翻译', Languages], ['parsing', '解析', FileSearch],
-  ['network', '网络', Network], ['data', '数据', Database], ['shortcuts', '快捷键', Keyboard], ['manual', '用户手册', BookOpen],
+  ['network', '网络', Network], ['data', '数据', Database], ['shortcuts', '快捷键', Keyboard], ['manual', '用户手册', BookOpen], ['releases', '更新日志', ClipboardList],
 ]
 const accents = ['#8b7cf6', '#4f8cf7', '#2fa37a', '#e0913a', '#e0556b', '#7a7d86']
 type Props = { initialSection?: Section; settings: Prefs; secrets: Secrets; onChange: (settings: Prefs) => void; onSecrets: () => void; onError: (message: string) => void }
@@ -184,6 +185,7 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
         </>}
 
         {section === 'manual' && <Manual />}
+        {section === 'releases' && <ReleaseNotes />}
 
         {section === 'shortcuts' && <>
           <h2>快捷键</h2>

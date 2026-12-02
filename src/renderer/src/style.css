@@ -165,7 +165,23 @@ kbd { font: 11px var(--font-ui); background: var(--raised); border: 1px solid va
 .parsed-note { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; padding: 6px 12px; background: var(--raised); border-bottom: 1px solid var(--line); color: var(--text-soft); font-size: 12px }
 .parsed-note button { color: var(--accent); padding: 2px 4px; white-space: nowrap }
 .parsed-note button:hover { background: var(--hover) }
-.reading { flex: 1; overflow: auto; background: var(--reading) }
+.reading { flex: 1; overflow: auto; background: var(--reading); overflow-anchor: none }
+.reader-source { display: flex; align-items: center; gap: 8px; padding: 3px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px }
+.reader-source button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px }
+.unplaced-notes { max-width: var(--page); padding: 24px; margin: 0 auto }
+.unplaced-notes blockquote { white-space: pre-wrap }
+.pdf-preview { box-sizing: border-box; width: min(940px, calc(100vw - 36px)); height: calc(100vh - 64px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); overflow: hidden }
+.pdf-preview[open] { display: flex; flex-direction: column }
+.pdf-preview::backdrop { background: #0009 }
+.pdf-preview header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line) }
+.pdf-preview header small { color: var(--muted); margin-right: auto }
+.pdf-page { flex: 1; overflow: auto; text-align: center; padding: 16px 0; background: var(--reading) }
+.pdf-page canvas { display: block; margin: 0 auto; background: white }
+.pdf-page canvas[hidden] { display: none }
+.release-notes section { border-top: 1px solid var(--line); padding: 14px 0 }
+.release-notes h3, .release-notes h4 { margin: 0 0 6px }
+.release-notes .release-date { color: var(--muted); font-size: 12px }
+.release-notes ul { margin: 0 0 14px; padding-inline-start: 24px; line-height: 1.7 }
 .reading article { max-width: calc(var(--page) + 48px); margin: 0 auto; padding: 28px 24px 40vh }
 .findbar { position: absolute; top: 8px; right: 18px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px var(--shadow) }
 .findbar input { width: 220px; border: 0; background: none; outline: 0 } .findbar .count { color: var(--muted); font-size: 12px; min-width: 52px; text-align: right; padding-right: 4px } .findbar button { padding: 4px; display: flex }
@@ -242,7 +258,7 @@ article.view-parallel { max-width: calc(var(--page) * 1.7 + 48px) }
 /* Header controls */
 .bar .view-switch { -webkit-app-region: no-drag; margin-right: 4px } .bar .view-switch button { padding: 3px 9px; font-size: 12.5px }
 .trans-badge { -webkit-app-region: no-drag; display: flex; gap: 5px; align-items: center; font-size: 12px; padding: 4px 8px; border-radius: 6px; color: var(--muted); white-space: nowrap }
-.trans-badge.running { color: var(--accent); background: var(--accent-soft) } .trans-badge.failed { color: #d0505a } .trans-badge.done { color: var(--muted) }
+.trans-badge.running { color: var(--accent); background: var(--accent-soft) }
 .row small.running { color: var(--accent) } .row small.stopped { color: var(--muted) }
 
 /* Marks: highlight and text colours per theme */
