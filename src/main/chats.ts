@@ -55,9 +55,8 @@ export function modelMessages(history: ChatMessage[], resolve: (ref: Reference) 
   const latest = history.at(-1)
   const latestIds = new Set(latest?.sources?.map((source) => source.id) ?? [])
   const manual = latest?.options?.manualEvidence || (!latest?.options?.paperId && latest?.refs?.some((ref) => ref.kind === 'quote'))
-  const limit = manual ? '本轮只允许用用户此轮手动附上的来源核对论文。可以承接旧例子和用户的修正，但不能把历史引用或旧回答当本轮论文证据。' : ''
-  const protocol = '引用应用提供的有效原文编号，格式为 [S1]。先前回答只是对话，不是论文证据。当前回答阶段不能直接调用阅读工具，不输出工具命令。区分解析文字与原 PDF 图像。'
-  const out: ModelMessage[] = [{ role: 'system', content: [systemPrompt, protocol, limit, instruction].filter(Boolean).join('\n\n') }]
+  const limit = manual ? '核对论文只用本轮手动引用；历史回答不是证据。' : ''
+  const out: ModelMessage[] = [{ role: 'system', content: [systemPrompt, limit, instruction].filter(Boolean).join('\n\n') }]
   for (const message of recent) {
     if (message.role === 'assistant') { if (message.content && !message.error) out.push({ role: 'assistant', content: message.content.slice(0, 6000) }); continue }
     const sources = (message.sources ?? []).filter((source) => allowSource(source) && (message === latest || (!manual && !message.reading?.sources.some((row) => row.id === source.id))))
