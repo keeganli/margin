@@ -27,7 +27,7 @@ export class SettingsStore {
   }
 
   private secretPath(service: keyof Secrets) {
-    if (service !== 'mineru' && service !== 'deepseek' && service !== 'translate') throw new Error('未知的服务。')
+    if (service !== 'mineru' && service !== 'deepseek' && service !== 'tokenhub' && service !== 'translate') throw new Error('未知的服务。')
     return join(this.root, `${service}.secret`)
   }
   secret(service: keyof Secrets): string {
@@ -35,7 +35,7 @@ export class SettingsStore {
     if (!existsSync(file) || !safeStorage.isEncryptionAvailable()) return ''
     try { return safeStorage.decryptString(readFileSync(file)) } catch { return '' }
   }
-  secrets(): Secrets { return { mineru: Boolean(this.secret('mineru')), deepseek: Boolean(this.secret('deepseek')), translate: Boolean(this.secret('translate')) } }
+  secrets(): Secrets { return { mineru: Boolean(this.secret('mineru')), deepseek: Boolean(this.secret('deepseek')), tokenhub: Boolean(this.secret('tokenhub')), translate: Boolean(this.secret('translate')) } }
   setSecret(service: keyof Secrets, value: string): void {
     const file = this.secretPath(service)
     if (typeof value !== 'string' || value.length > 512 || /[\r\n]/.test(value)) throw new Error('无效的 API Key。')

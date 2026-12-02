@@ -3,11 +3,12 @@ import { BookOpen, Moon, Sun, Type } from 'lucide-react'
 import { pageWidths, type Settings, type Theme } from '../../shared/settings'
 
 const sizes = { small: 14, medium: 16, large: 19 } as const
-type Props = { settings: Settings; dark: boolean; onChange: (settings: Settings) => void }
+type Props = { settings: Settings; dark: boolean; onChange: (settings: Settings) => void; surface?: 'article' | 'chat' }
 
-/** Reading quick settings on the right edge: night mode, page width and font size presets. */
-export function QuickBar({ settings, dark, onChange }: Props) {
+/** Shared appearance shortcuts for article reading and full-page chat. */
+export function QuickBar({ settings, dark, onChange, surface = 'article' }: Props) {
   const [open, setOpen] = useState(false)
+  const label = surface === 'chat' ? '聊天外观' : '阅读设置'
   const root = useRef<HTMLDivElement>(null)
   const a = settings.appearance
   const set = (patch: Partial<Settings['appearance']>) => onChange({ ...settings, appearance: { ...a, ...patch } })
@@ -28,13 +29,13 @@ export function QuickBar({ settings, dark, onChange }: Props) {
   return (
     <div className="quickbar" ref={root}>
       <button title={dark ? '日间模式' : '夜间模式'} className={dark ? 'on' : ''} onClick={toggleNight}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
-      <button title="阅读设置：页宽、字号、主题" className={open ? 'on' : ''} onClick={() => setOpen(!open)}><Type size={16} /></button>
+      <button title={`${label}：字体、字号、列宽、主题`} aria-label={label} aria-expanded={open} className={open ? 'on' : ''} onClick={() => setOpen(!open)}><Type size={16} /></button>
       {open && (
-        <div className="quick-panel" role="dialog" aria-label="阅读设置">
+        <div className="quick-panel" role="dialog" aria-label={label}>
           <div className="quick-row"><span>主题</span>{choice<'day' | 'sepia' | 'night'>([
             ['day', '日间', !dark && a.theme !== 'sepia'], ['sepia', '护眼', a.theme === 'sepia'], ['night', '夜间', dark]],
             (value) => set({ theme: value === 'night' ? 'dark' : value === 'sepia' ? 'sepia' : 'light' }))}</div>
-          <div className="quick-row"><span>页宽</span>{choice<keyof typeof pageWidths>([
+          <div className="quick-row"><span>{surface === 'chat' ? '列宽' : '页宽'}</span>{choice<keyof typeof pageWidths>([
             ['narrow', '窄', a.pageWidth === pageWidths.narrow], ['medium', '中', a.pageWidth === pageWidths.medium], ['wide', '宽', a.pageWidth === pageWidths.wide]],
             (value) => set({ pageWidth: pageWidths[value] }))}</div>
           <div className="quick-row"><span>字号</span>{choice<keyof typeof sizes>([
