@@ -10,7 +10,7 @@ type ReleaseNote = {
 /** Bundled, offline history. An undated entry is shown only for that installed version. */
 export const releaseNotes: readonly ReleaseNote[] = [
   {
-    version: '0.2.6', publishedOn: null, channel: '试装版',
+    version: '0.2.6', publishedOn: '2026-12-02', channel: '试装版',
     features: [
       '聊天输入框底部居中，文字独占一行并随内容增高；可直接切换已配置的模型。',
       '支持腾讯云 TokenHub 聊天，使用独立聊天 Key，可自动读取模型目录或手填模型 ID；回答优先使用流式输出。',
