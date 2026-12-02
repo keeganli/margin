@@ -11,7 +11,7 @@ import type { Project, ProjectInput } from '../../shared/projects'
 import { answerMarkdown, workflows, type Workflow } from '../../shared/workflows'
 import type { TurnOptions } from '../../shared/paper-agent'
 import { closeTab, emptyBucket, focusTab, libraryWorkspace, moveTab, normalizeLayout, openTab, pruneLayout, tabKey, type WorkspaceLayout, type WorkspaceTab } from '../../shared/workspaces'
-import { chatModelIds, type Settings as Prefs, type SidebarTab, type TranslationView } from '../../shared/settings'
+import { chatModelIds, type Settings as Prefs, type SidebarTab, type TokenHubCatalog, type TranslationView } from '../../shared/settings'
 import { api, errorText } from './api'
 import { ChatView, type ArticleIndex, type Draft } from './Chat'
 import { Palette, type Command } from './Palette'
@@ -45,6 +45,20 @@ function catalog(projects: Project[], articles: Article[], chats: ChatSummary[])
 export function App() {
   const [settings, setSettings] = useState<Prefs | null>(null)
   const [secrets, setSecrets] = useState<Secrets>({ mineru: false, deepseek: false, tokenhub: false, translate: false })
+  const [tokenHubCatalog, setTokenHubCatalog] = useState<TokenHubCatalog>({ models: [], loading: false })
+  const [tokenHubRefresh, setTokenHubRefresh] = useState(0)
+  const refreshTokenHub = useCallback(() => setTokenHubRefresh((value) => value + 1), [])
+  useEffect(() => {
+    if (!secrets.tokenhub) { setTokenHubCatalog({ models: [], loading: false }); return }
+    let active = true
+    setTokenHubCatalog({ models: [], loading: true })
+    void api.tokenHubModels().then((models) => {
+      if (active) setTokenHubCatalog({ models, loading: false })
+    }, (error: unknown) => {
+      if (active) setTokenHubCatalog({ models: [], loading: false, error: errorText(error) })
+    })
+    return () => { active = false }
+  }, [secrets.tokenhub, tokenHubRefresh])
   const [articles, setArticles] = useState<Article[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [layout, setLayout] = useState<WorkspaceLayout>(() => normalizeLayout(localValue(layoutKey)))
@@ -304,7 +318,7 @@ export function App() {
   const send = (chatId: string, text: string, refs: Reference[], workflow?: Workflow, options?: TurnOptions) => run(async () => {
     const chat = await api.send(chatId, text, refs, workflow, options)
     acceptReply(chat)
-    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: options?.modelId, paperId: options?.paperId, paperEnabled: Boolean(options?.paperId) })
+    setDraft(chatId, { ...emptyDraft, thinking: options?.thinking, modelId: options?.modelId, tokenHubModel: options?.tokenHubModel, paperId: options?.paperId, paperEnabled: Boolean(options?.paperId) })
     void refreshChats()
   })
   const regenerate = (chatId: string) => run(async () => { acceptReply(await api.regenerate(chatId)) })
@@ -481,7 +495,7 @@ export function App() {
   ) : null
   const chatView = (chat: Chat, docked: boolean) => (
     <ChatView key={chat.id} chat={chat} articles={articles} scopedArticleIds={projects.find((row) => row.id === chat.projectId)?.articleIds} contextArticle={docked ? articleId : chat.articleId ?? articleId}
-      model={settings!.model} configuredModels={chatModelIds.filter((id) => id === 'pi' ? settings!.model.piEnabled : id === 'tokenhub' ? secrets.tokenhub : secrets.deepseek)}
+      model={settings!.model} tokenHubModels={tokenHubCatalog.models} configuredModels={chatModelIds.filter((id) => id === 'pi' ? settings!.model.piEnabled : id === 'tokenhub' ? secrets.tokenhub : secrets.deepseek)}
       onModelSettings={() => { setSettingsSection('model'); setSettingsOpen(true) }} draft={drafts[chat.id] ?? emptyDraft} docked={docked}
       onDraft={(draft) => setDraft(chat.id, draft)} loadIndex={loadIndex} describe={describe}
       onSend={(text, refs, workflow, options) => send(chat.id, text, refs, workflow, options)} onStop={() => run(() => api.stop(chat.id))} onRegenerate={() => regenerate(chat.id)}
@@ -582,7 +596,12 @@ export function App() {
         {view.type === 'article' && content && <QuickBar settings={settings} onChange={updateSettings}
           dark={settings.appearance.theme === 'dark' || (settings.appearance.theme === 'system' && prefersDark)} />}
         {view.type === 'chat' && (mainChat ? chatView(mainChat, false) : <div className="blank"><p>加载中…</p></div>)}
-        {view.type === 'settings' && <SettingsPage key={settingsSection} initialSection={settingsSection} settings={settings} secrets={secrets} onChange={updateSettings} onSecrets={() => void api.secrets().then(setSecrets)} onError={setError} />}
+        {view.type === 'settings' && <SettingsPage key={settingsSection} initialSection={settingsSection} settings={settings} secrets={secrets} tokenHubCatalog={tokenHubCatalog} onRefreshTokenHub={refreshTokenHub} onChange={updateSettings} onSecrets={(service) => {
+          void api.secrets().then((next) => {
+            setSecrets(next)
+            if (service === 'tokenhub') refreshTokenHub()
+          }).catch(fail)
+        }} onError={setError} />}
         {toast && <div className="toast">{toast}</div>}
       </main>
       {showDock && (

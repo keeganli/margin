@@ -10,7 +10,7 @@ import { api } from './api'
 import { agentIntent, verificationRequested } from '../../shared/agent-intent'
 import { renderMessage } from './render'
 
-export type Draft = { text: string; refs: Reference[]; workflow?: Workflow; thinking?: AgentThinking; modelId?: ChatModelId; paperId?: string; paperEnabled?: boolean }
+export type Draft = { text: string; refs: Reference[]; workflow?: Workflow; thinking?: AgentThinking; modelId?: ChatModelId; tokenHubModel?: string; paperId?: string; paperEnabled?: boolean }
 export type ArticleIndex = { blocks: Block[]; notes: ArticleNote[] }
 type Option = { key: string; icon: 'article' | 'block' | 'note'; title: string; detail?: string; ref: Reference; drill?: string }
 type Props = {
@@ -19,6 +19,7 @@ type Props = {
   scopedArticleIds?: string[]
   model: Settings['model']
   configuredModels: readonly ChatModelId[]
+  tokenHubModels: readonly string[]
   onModelSettings: () => void
   /** Article whose sections and notes are offered first in the @ menu. */
   contextArticle: string | null
@@ -37,7 +38,7 @@ type Props = {
 const clip = (text: string, n: number) => text.length > n ? `${text.slice(0, n)}…` : text
 const icons = { article: FileText, block: Hash, note: StickyNote }
 
-export function ChatView({ chat, articles, scopedArticleIds, model, configuredModels, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onSaveNote }: Props) {
+export function ChatView({ chat, articles, scopedArticleIds, model, configuredModels, tokenHubModels, onModelSettings, contextArticle: preferredArticle, draft, docked, onDraft, loadIndex, describe, onSend, onStop, onRegenerate, onOpenSource, onSaveNote }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLDivElement>(null)
@@ -45,6 +46,7 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const composing = useRef(false)
   const [panel, setPanel] = useState<'actions' | 'scope' | 'model' | null>(null)
   const [expandedRefs, setExpandedRefs] = useState(false)
+  const [modelQuery, setModelQuery] = useState('')
   const [mention, setMention] = useState<{ query: string; start: number; active: number } | null>(null)
   const [index, setIndex] = useState<Record<string, ArticleIndex | null>>({})
   const [preview, setPreview] = useState<{ draft: Draft; value: ContextPreview } | null>(null)
@@ -60,20 +62,25 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
   const priorBinding = priorTurn?.paperId
   const modelId = draft.modelId ?? priorTurn?.modelId ?? selectedChatModel(model)
   const modelOverride = draft.modelId ?? priorTurn?.modelId ?? (configuredModels.includes(modelId) ? modelId : undefined)
+  const tokenHubModel = modelId === 'tokenhub' ? (draft.modelId ? draft.tokenHubModel : priorTurn?.tokenHubModel) ?? model.tokenHubModel : undefined
+  const currentModelLabel = tokenHubModel ? `TokenHub · ${tokenHubModel}` : chatModelLabel(model, modelId)
+  const tokenHubChoices = [...new Set([model.tokenHubModel, ...(tokenHubModel ? [tokenHubModel] : []), ...tokenHubModels])]
+  const matchesModel = (label: string) => label.toLowerCase().includes(modelQuery.trim().toLowerCase())
   const defaultThinking = model.thinking ? model.effort : 'off'
   const implicitPaper = priorBinding ?? contextArticle
   const automatic = draft.paperEnabled !== false && researchPapers.some((article) => article.id === implicitPaper) && !draft.refs.some((ref) => ref.kind === 'quote') ? implicitPaper : null
   const paperId = researchPapers.some((article) => article.id === draft.paperId) ? draft.paperId : automatic ?? undefined
+  const turnOptions: TurnOptions = { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, modelId: modelOverride, tokenHubModel }
   const context = busy ? preview?.value ?? null : preview?.draft === draft ? preview.value : null
   useEffect(() => {
     if (busy) return
     let active = true
     const timer = setTimeout(() => {
-      api.previewChat(chat.id, draft.text, draft.refs, draft.workflow, { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, modelId: modelOverride })
+      api.previewChat(chat.id, draft.text, draft.refs, draft.workflow, turnOptions)
         .then((value) => { if (active) setPreview({ draft, value }) }).catch(() => { if (active) setPreviewFailed(draft) })
     }, 240)
     return () => { active = false; clearTimeout(timer) }
-  }, [chat.id, chat.messages.length, draft, busy, model, modelId, modelOverride, paperId, articles.find((article) => article.id === paperId)?.reparsing])
+  }, [chat.id, chat.messages.length, draft, busy, model, modelId, modelOverride, tokenHubModel, paperId, articles.find((article) => article.id === paperId)?.reparsing])
   const intent = agentIntent(draft.text)
   const enoughSources = intent === 'greeting' || new Set(draft.refs.map((ref) => ref.articleId)).size >= minArticles(mode)
   const turnByMessage = useMemo(() => {
@@ -182,10 +189,15 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
     if (composing.current || !draft.text.trim() || busy || !enoughSources) return
     followLatest.current = true
     if (list.current) list.current.scrollTop = list.current.scrollHeight
-    onSend(draft.text, draft.refs, mode, { thinking: modelId === 'tokenhub' ? undefined : draft.thinking, paperId, modelId: modelOverride })
+    onSend(draft.text, draft.refs, mode, turnOptions)
     setPanel(null)
     setMention(null)
     setExpandedRefs(false)
+  }
+  const chooseModel = (id: ChatModelId, hubId?: string) => {
+    onDraft({ ...draft, modelId: id, tokenHubModel: hubId })
+    setPanel(null)
+    input.current?.focus()
   }
   const onKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -274,16 +286,16 @@ export function ChatView({ chat, articles, scopedArticleIds, model, configuredMo
             <button className="composer-scope" aria-label="证据范围" aria-expanded={panel === 'scope'} onClick={() => { setMention(null); setPanel(panel === 'scope' ? null : 'scope') }}>
               <BookOpen size={13} /><span>{intent === 'greeting' ? '不附论文' : paperId ? researchPapers.find((article) => article.id === paperId)?.title : '仅手动引用'}</span>
             </button>
-            <button type="button" className="composer-model" aria-label={`切换模型：${chatModelLabel(model, modelId)}`} aria-expanded={panel === 'model'} title={chatModelLabel(model, modelId)} disabled={busy} onClick={() => { setMention(null); setPanel(panel === 'model' ? null : 'model') }}><Cpu size={13} /><span>{chatModelLabel(model, modelId)}</span></button>
+            <button type="button" className="composer-model" aria-label={`切换模型：${currentModelLabel}`} aria-expanded={panel === 'model'} title={currentModelLabel} disabled={busy} onClick={() => { setMention(null); setModelQuery(''); setPanel(panel === 'model' ? null : 'model') }}><Cpu size={13} /><span>{currentModelLabel}</span></button>
             {busy ? <button className="send stop" title="停止" onClick={onStop}><Square size={14} /></button>
               : <button className="send" title="发送" disabled={!draft.text.trim() || !enoughSources} onClick={send}><ArrowUp size={16} /></button>}
           </div>
         </div>
         {panel === 'model' && <div className="composer-panel composer-model-panel" role="group" aria-label="已配置模型">
           {configuredModels.length === 0 && <p>尚未配置聊天模型。</p>}
-          {configuredModels.map((id) => <button type="button" key={id} className="composer-model-option" aria-pressed={id === modelId} onClick={() => {
-            onDraft({ ...draft, modelId: id }); setPanel(null); input.current?.focus()
-          }}>{chatModelLabel(model, id)}{id === 'tokenhub' && <small>非流式</small>}</button>)}
+          {configuredModels.includes('tokenhub') && tokenHubChoices.length > 5 && <input type="search" value={modelQuery} placeholder="搜索模型…" aria-label="搜索模型" onChange={(event) => setModelQuery(event.target.value)} />}
+          {configuredModels.filter((id) => id !== 'tokenhub' && matchesModel(chatModelLabel(model, id))).map((id) => <button type="button" key={id} className="composer-model-option" aria-pressed={id === modelId} onClick={() => chooseModel(id)}>{chatModelLabel(model, id)}</button>)}
+          {configuredModels.includes('tokenhub') && tokenHubChoices.filter((id) => matchesModel(`TokenHub · ${id}`)).map((id) => <button type="button" key={`hub:${id}`} className="composer-model-option" aria-pressed={id === tokenHubModel} onClick={() => chooseModel('tokenhub', id)}>TokenHub · {id}<small>非流式</small></button>)}
           <button type="button" className="composer-model-option" onClick={() => { setPanel(null); onModelSettings() }}>配置模型…</button>
         </div>}
         {panel === 'actions' && <div className="composer-panel">

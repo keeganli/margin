@@ -66,6 +66,7 @@ export interface MarginAPI {
   saveSettings(settings: Settings): Promise<Settings>
   secrets(): Promise<Secrets>
   setSecret(service: keyof Secrets, value: string): Promise<void>
+  tokenHubModels(): Promise<string[]>
   testModel(provider?: Settings['model']['backend'], piModel?: string): Promise<string>
   piAgentPath(): Promise<string>
   choosePiExecutable(reset?: boolean): Promise<string | null>

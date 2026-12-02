@@ -98,6 +98,8 @@ export function validProxy(value: string): boolean {
 }
 
 export const tokenHubBaseUrl = 'https://tokenhub.tencentmaas.com/v1'
+export const tokenHubModelPattern = /^[\w.:/-]{1,128}$/
+export type TokenHubCatalog = { models: string[]; loading: boolean; error?: string }
 export const chatModelIds = ['deepseek-flash', 'deepseek-v4-pro', 'tokenhub', 'pi'] as const
 export type ChatModelId = typeof chatModelIds[number]
 export const selectedChatModel = (config: Settings['model']): ChatModelId => config.backend === 'deepseek' ? config.model : config.backend
@@ -137,7 +139,7 @@ export function normalizeSettings(input: unknown): Settings {
     model: {
       backend: pick(m.backend, ['deepseek', 'pi', 'tokenhub'], d.model.backend),
       piEnabled: m.backend === 'pi' || Boolean(typeof m.piPath === 'string' && m.piPath && validPiPath(m.piPath)) || m.piEnabled === true,
-      tokenHubModel: str(m.tokenHubModel, /^[\w.:/-]{1,80}$/, d.model.tokenHubModel),
+      tokenHubModel: str(m.tokenHubModel, tokenHubModelPattern, d.model.tokenHubModel),
       piPath: typeof m.piPath === 'string' && validPiPath(m.piPath) ? m.piPath : d.model.piPath,
       piModel: typeof m.piModel === 'string' && validPiModel(m.piModel) ? m.piModel : d.model.piModel,
       baseUrl: typeof m.baseUrl === 'string' && validBaseUrl(m.baseUrl) ? m.baseUrl.replace(/\/+$/, '') : d.model.baseUrl,
