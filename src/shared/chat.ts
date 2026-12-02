@@ -1,5 +1,6 @@
 import type { Workflow } from './workflows'
 import type { TurnOptions } from './paper-agent'
+import type { ReadingReceipt } from './paper-reading'
 import type { researchPartner, ResearchRun } from './research-partner'
 
 /** What a chat message can cite. Resolved to text in the main process when the message is sent. */
@@ -10,7 +11,7 @@ export type Reference =
   | { kind: 'note'; articleId: string; noteId: string }
 
 /** A reference as resolved at send time: label shown in the UI, `[S1]` id used in citations. */
-export type Source = { id: string; ref: Reference; label: string; truncated?: boolean; location?: string }
+export type Source = { id: string; ref: Reference; label: string; truncated?: boolean; location?: string; page?: number }
 
 export type ChatMessage = {
   id: string
@@ -23,6 +24,7 @@ export type ChatMessage = {
   options?: TurnOptions
   modelLabel?: string
   researchRun?: ResearchRun
+  reading?: ReadingReceipt
   researchSteps?: string[]
   activity?: string
   reasoning?: string

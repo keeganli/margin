@@ -8,7 +8,7 @@ export function useFetch(implementation: Fetch): void { http = implementation }
 
 const maxOutput = 200_000
 
-function request(settings: Settings['model'], key: string, messages: ModelMessage[], stream: boolean, signal?: AbortSignal) {
+function request(settings: Settings['model'], key: string, messages: ModelMessage[], stream: boolean, signal?: AbortSignal, maxTokens?: number) {
   const tokenHub = settings.backend === 'tokenhub'
   if (!key) throw new Error(`请先在设置 → 模型中填写 ${tokenHub ? 'TokenHub' : 'DeepSeek'} API Key。`)
   return http(`${tokenHub ? tokenHubBaseUrl : settings.baseUrl}/chat/completions`, {
@@ -16,6 +16,7 @@ function request(settings: Settings['model'], key: string, messages: ModelMessag
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: stream ? 'text/event-stream' : 'application/json' },
     body: JSON.stringify({
       model: tokenHub ? settings.tokenHubModel : settings.model, messages, stream,
+      ...(maxTokens ? { max_tokens: maxTokens } : {}),
       ...(tokenHub ? {} : { thinking: { type: settings.thinking ? 'enabled' : 'disabled' }, ...(settings.thinking ? { reasoning_effort: settings.effort } : {}) }),
     }),
   })
@@ -32,10 +33,10 @@ async function failure(response: Response, provider = 'DeepSeek'): Promise<Error
 
 /** Streams a chat completion; calls `onDelta` for every content / reasoning chunk. */
 export async function stream(settings: Settings['model'], key: string, messages: ModelMessage[], signal: AbortSignal,
-  onDelta: (delta: { content?: string; reasoning?: string }) => void): Promise<{ content: string; reasoning: string }> {
+  onDelta: (delta: { content?: string; reasoning?: string }) => void, maxTokens?: number): Promise<{ content: string; reasoning: string }> {
   const tokenHub = settings.backend === 'tokenhub'
   const provider = tokenHub ? 'TokenHub' : 'DeepSeek'
-  const response = await request(settings, key, messages, true, signal)
+  const response = await request(settings, key, messages, true, signal, maxTokens)
   if (!response.ok || !response.body) throw await failure(response, provider)
   // Some models respond to stream:true with JSON. Use that response as-is; do not submit twice.
   if (tokenHub && /^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {

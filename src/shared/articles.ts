@@ -1,6 +1,6 @@
 import type { Chat, ChatEvent, ChatInput, ChatSummary, Reference, Source } from './chat'
 import type { Settings } from './settings'
-import type { Project, ProjectInput } from './projects'
+import type { PartnerPreferences, Project, ProjectInput } from './projects'
 import type { Workflow } from './workflows'
 import type { ContextPreview, TurnOptions } from './paper-agent'
 
@@ -35,6 +35,9 @@ export type Translations = Record<string, string>
 export interface MarginAPI {
   projects(): Promise<Project[]>
   saveProject(input: ProjectInput, id?: string): Promise<Project>
+  partner(): Promise<PartnerPreferences>
+  savePartner(input: PartnerPreferences): Promise<PartnerPreferences>
+  rememberProject(threadId: string, text: string): Promise<Project>
   deleteProject(id: string): Promise<void>
 
   list(): Promise<Article[]>
