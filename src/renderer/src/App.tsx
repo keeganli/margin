@@ -595,7 +595,11 @@ export function App() {
         )}
         {view.type === 'article' && content && <QuickBar settings={settings} onChange={updateSettings}
           dark={settings.appearance.theme === 'dark' || (settings.appearance.theme === 'system' && prefersDark)} />}
-        {view.type === 'chat' && (mainChat ? chatView(mainChat, false) : <div className="blank"><p>加载中…</p></div>)}
+        {view.type === 'chat' && (mainChat ? <div className="chat-stage">
+          {chatView(mainChat, false)}
+          <QuickBar surface="chat" settings={settings} onChange={updateSettings}
+            dark={settings.appearance.theme === 'dark' || (settings.appearance.theme === 'system' && prefersDark)} />
+        </div> : <div className="blank"><p>加载中…</p></div>)}
         {view.type === 'settings' && <SettingsPage key={settingsSection} initialSection={settingsSection} settings={settings} secrets={secrets} tokenHubCatalog={tokenHubCatalog} onRefreshTokenHub={refreshTokenHub} onChange={updateSettings} onSecrets={(service) => {
           void api.secrets().then((next) => {
             setSecrets(next)

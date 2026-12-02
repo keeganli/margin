@@ -289,6 +289,10 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .dock-head select { flex: 1; -webkit-app-region: no-drag; padding: 3px 6px } .dock-head button { -webkit-app-region: no-drag; padding: 5px; display: flex; color: var(--text-soft) } .dock-head button:hover { background: var(--hover) }
 .chat { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; --chat-gutter: 18px }
 .chat.docked { --chat-gutter: 12px }
+.chat-stage { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; container-type: inline-size }
+.chat-stage > .chat { --chat-gutter: clamp(52px, 7cqw, 66px) }
+.chat-stage > .quickbar { right: 8px }
+.chat-stage .quick-panel { width: min(252px, calc(100cqw - 62px)) }
 .messages { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; overflow-anchor: none; padding: 18px var(--chat-gutter) 8px }
 .chat.docked .messages { padding-top: 12px }
 .message-column { display: flow-root; margin-inline: auto; max-width: var(--page); overflow-wrap: anywhere }
@@ -302,7 +306,8 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .research-trace ul { margin: 4px 0; padding-left: 18px }
 .msg { margin: 0 0 16px } .msg.user { display: flex; flex-direction: column; align-items: flex-end }
 .msg.user .text { background: var(--accent-soft); padding: 8px 12px; border-radius: 12px 12px 3px 12px; white-space: pre-wrap; max-width: 88%; line-height: 1.6 }
-.msg.assistant .md { line-height: 1.7; font-size: 14.5px } .chat.docked .msg.assistant .md { font-size: 13.5px }
+.msg .md, .msg.user .text { font-family: var(--font-body); font-size: var(--fs); line-height: var(--lh) }
+.chat.docked :is(.msg .md, .msg.user .text) { font-size: calc(var(--fs) - 1px) }
 .md p { margin: .5em 0 } .md pre { background: var(--surface); padding: 10px; border-radius: 6px; overflow: auto } .chat.docked .md pre { background: var(--bg) } .md table { border-collapse: collapse } .md td, .md th { border: 1px solid var(--line); padding: 3px 8px } .md .katex-display { overflow-x: auto }
 .cite { display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600; padding: 0 5px; margin: 0 1px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); vertical-align: 2px; line-height: 1.6 } .cite:hover { background: var(--accent); color: var(--on-accent) }
 .reasoning { margin: 0 0 6px; color: var(--muted); font-size: 12.5px } .reasoning summary { cursor: pointer; display: flex; gap: 5px; align-items: center; list-style: none; width: fit-content }
