@@ -13,7 +13,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-51468b?style=flat" alt="MIT 许可证" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/keeganli/margin/releases/tag/v0.2.7">下载 Margin v0.2.7 · 试装版</a></h3>
+<h3 align="center"><a href="https://github.com/keeganli/margin/releases/tag/v0.3.0">下载 Margin v0.3.0 · 试装版</a></h3>
+<p align="center"><sub>不建议安装 0.2.x 旧版本，请使用 0.3.x。</sub></p>
 
 <p align="center">
   <a href="docs/assets/readme-reader.webp"><img src="docs/assets/readme-reader.webp" alt="Margin 的论文目录和中英双语阅读界面" width="960" /></a>
@@ -45,7 +46,7 @@
 
 ## 开始使用
 
-从 [v0.2.7 发布页](https://github.com/keeganli/margin/releases/tag/v0.2.7) 下载 Apple Silicon Mac 的 `.dmg`、Windows x64 的 `-Setup.exe` 和 SHA-256 校验文件。其他版本见 [Releases](https://github.com/keeganli/margin/releases)。打开应用后，可直接查看 **设置 → 用户手册**。
+从 [v0.3.0 发布页](https://github.com/keeganli/margin/releases/tag/v0.3.0) 下载 Apple Silicon Mac 的 `.dmg`、Windows x64 的 `-Setup.exe` 和 SHA-256 校验文件。**不建议安装 0.2.x 旧版本**，请使用 0.3.x。其他版本见 [Releases](https://github.com/keeganli/margin/releases)。打开应用后，可直接查看 **设置 → 用户手册**。
 
 ### 首次配置
 
