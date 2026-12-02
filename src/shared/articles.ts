@@ -28,7 +28,7 @@ export type ArticleContent = {
   markdown: string; assets: Record<string, string>; contentList?: ContentItem[]
   notes: ArticleNote[]; marks: Mark[]
 }
-export type Secrets = { mineru: boolean; deepseek: boolean; translate: boolean }
+export type Secrets = { mineru: boolean; deepseek: boolean; tokenhub: boolean; translate: boolean }
 /** Block id → translated markdown (formulas restored). */
 export type Translations = Record<string, string>
 
@@ -66,7 +66,8 @@ export interface MarginAPI {
   saveSettings(settings: Settings): Promise<Settings>
   secrets(): Promise<Secrets>
   setSecret(service: keyof Secrets, value: string): Promise<void>
-  testModel(): Promise<string>
+  tokenHubModels(): Promise<string[]>
+  testModel(provider?: Settings['model']['backend'], value?: string): Promise<string>
   piAgentPath(): Promise<string>
   choosePiExecutable(reset?: boolean): Promise<string | null>
   testMineru(): Promise<string>

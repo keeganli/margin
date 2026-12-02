@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ClipboardList, FolderOpen, Keyboard, Languages, Monitor, Moon, Network, Palette, Sparkles, Sun, BookOpen, Database, FileSearch } from 'lucide-react'
 import type { Secrets } from '../../shared/articles'
-import { defaultSettings, languages, pageWidths, targetLanguages, shortcutLabels, uiFonts, validBaseUrl, validPiModel, validProxy, type Settings as Prefs, type ShortcutAction } from '../../shared/settings'
+import { chatModelLabel, defaultSettings, languages, pageWidths, targetLanguages, shortcutLabels, uiFonts, tokenHubBaseUrl, tokenHubModelPattern, validBaseUrl, validPiModel, validProxy, type Settings as Prefs, type ShortcutAction, type TokenHubCatalog } from '../../shared/settings'
 import { api, errorText, mac } from './api'
 import { Manual } from './Manual'
 import { ReleaseNotes } from './ReleaseNotes'
@@ -13,7 +13,7 @@ const sections: [Section, string, typeof Palette][] = [
   ['network', '网络', Network], ['data', '数据', Database], ['shortcuts', '快捷键', Keyboard], ['manual', '用户手册', BookOpen], ['releases', '更新日志', ClipboardList],
 ]
 const accents = ['#8b7cf6', '#4f8cf7', '#2fa37a', '#e0913a', '#e0556b', '#7a7d86']
-type Props = { initialSection?: Section; settings: Prefs; secrets: Secrets; onChange: (settings: Prefs) => void; onSecrets: () => void; onError: (message: string) => void }
+type Props = { initialSection?: Section; settings: Prefs; secrets: Secrets; tokenHubCatalog: TokenHubCatalog; onRefreshTokenHub: () => void; onChange: (settings: Prefs) => void; onSecrets: (service: keyof Secrets) => void; onError: (message: string) => void }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return <div className="set-row"><div className="set-label">{label}{hint && <small>{hint}</small>}</div><div className="set-control">{children}</div></div>
@@ -28,10 +28,10 @@ function Slider({ value, min, max, step, unit, onChange }: { value: number; min:
   return <div className="slider"><input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} /><span>{value}{unit}</span></div>
 }
 
-function SecretField({ service, configured, onSaved, onError }: { service: keyof Secrets; configured: boolean; onSaved: () => void; onError: (m: string) => void }) {
+function SecretField({ service, configured, onSaved, onError }: { service: keyof Secrets; configured: boolean; onSaved: (service: keyof Secrets) => void; onError: (m: string) => void }) {
   const [value, setValue] = useState('')
   const [saved, setSaved] = useState(false)
-  const save = (next: string) => api.setSecret(service, next).then(() => { setValue(''); setSaved(true); setTimeout(() => setSaved(false), 1500); onSaved() }).catch((e) => onError(errorText(e)))
+  const save = (next: string) => api.setSecret(service, next).then(() => { setValue(''); setSaved(true); setTimeout(() => setSaved(false), 1500); onSaved(service) }).catch((e) => onError(errorText(e)))
   return (
     <div className="secret">
       <input type="password" autoComplete="off" spellCheck={false} value={value} placeholder={configured ? '已配置（输入新 Key 以替换）' : '粘贴 API Key'} onChange={(e) => setValue(e.target.value)}
@@ -60,18 +60,30 @@ function ShortcutField({ action, value, onChange }: { action: ShortcutAction; va
   )
 }
 
-export function SettingsPage({ initialSection = 'appearance', settings, secrets, onChange, onSecrets, onError }: Props) {
+export function SettingsPage({ initialSection = 'appearance', settings, secrets, tokenHubCatalog, onRefreshTokenHub, onChange, onSecrets, onError }: Props) {
   const [section, setSection] = useState<Section>(initialSection)
   const [status, setStatus] = useState<Record<string, string>>({})
   const [dataPath, setDataPath] = useState('')
   const [proxy, setProxy] = useState(settings.network.proxy)
   const [baseUrl, setBaseUrl] = useState(settings.model.baseUrl)
+  const [tokenHubModel, setTokenHubModel] = useState(settings.model.tokenHubModel)
+  const latestSettings = useRef(settings)
+  latestSettings.current = settings
+  const [modelProvider, setModelProvider] = useState(settings.model.backend)
   const [piModel, setPiModel] = useState(settings.model.piModel)
   const [piDir, setPiDir] = useState('')
   const [transUrl, setTransUrl] = useState(settings.translation.baseUrl)
   const [transModel, setTransModel] = useState(settings.translation.model)
   useEffect(() => { void api.dataPath().then(setDataPath); void api.piAgentPath().then(setPiDir) }, [])
-  const update = <K extends keyof Prefs>(key: K, patch: Partial<Prefs[K]>) => onChange({ ...settings, [key]: { ...settings[key], ...patch } })
+  const update = <K extends keyof Prefs>(key: K, patch: Partial<Prefs[K]>) => {
+    const current = latestSettings.current
+    const next = { ...current, [key]: { ...current[key], ...patch } }
+    latestSettings.current = next
+    onChange(next)
+  }
+  const testValue = (modelProvider === 'pi' ? piModel : modelProvider === 'tokenhub' ? tokenHubModel : baseUrl).trim()
+  const canTestModel = modelProvider === 'pi' ? validPiModel(testValue) : modelProvider === 'tokenhub' ? tokenHubModelPattern.test(testValue) : validBaseUrl(testValue)
+  const modelTestKey = `model:${modelProvider}`
   const a = settings.appearance, r = settings.reading, m = settings.model, p = settings.parsing, t = settings.translation
   const test = (key: string, task: () => Promise<string>) => {
     setStatus((s) => ({ ...s, [key]: '测试中…' }))
@@ -117,8 +129,9 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
 
         {section === 'model' && <>
           <h2>Agent 模型</h2>
-          <Row label="Agent 后端" hint="切换只影响新发出的请求；已保存的回答不会更改。"><Segmented value={m.backend} options={[[ 'deepseek', 'DeepSeek' ], [ 'pi', '本机 Pi' ]]} onChange={(backend) => update('model', { backend })} /></Row>
-          {m.backend === 'pi' ? <>
+          <Row label="配置服务商" hint="各自独立保存。配置后可直接在聊天里切换，不影响已有回答。"><Segmented value={modelProvider} options={[[ 'deepseek', 'DeepSeek' ], [ 'tokenhub', '腾讯云 TokenHub' ], [ 'pi', '本机 Pi' ]]} onChange={setModelProvider} /></Row>
+          <Row label="新对话默认模型"><span>{chatModelLabel(m)}</span>{m.backend !== modelProvider && <button type="button" onClick={() => update('model', { backend: modelProvider })}>将此服务商设为默认</button>}</Row>
+          {modelProvider === 'pi' ? <>
             <Row label="Pi 可执行文件" hint="默认自动查找。只选择你信任的 Pi。"><code className="path">{m.piPath || '自动查找'}</code>
               <button onClick={() => { void api.choosePiExecutable().then((piPath) => { if (piPath !== null) update('model', { piPath }) }).catch((e) => onError(errorText(e))) }}>选择…</button>
               {m.piPath && <button onClick={() => { void api.choosePiExecutable(true).then(() => update('model', { piPath: '' })).catch((e) => onError(errorText(e))) }}>自动查找</button>}
@@ -128,6 +141,18 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
             <p className="hint">首次使用请在终端登录对应提供商。例如使用 ChatGPT 授权（openai-codex）：</p>
             {piDir && <code className="path">PI_CODING_AGENT_DIR='{piDir.replace(/'/g, "'\\''")}' pi auth login openai-codex</code>}
             <p className="hint">Pi 在本机转发；云端模型仍会收到发送的文章引用与对话历史。不启用工具、扩展或 MCP。</p>
+          </> : modelProvider === 'tokenhub' ? <>
+          <Row label="聊天 API Key" hint="单独保存在本机，不与翻译共用。"><SecretField service="tokenhub" configured={secrets.tokenhub} onSaved={onSecrets} onError={onError} /></Row>
+          <Row label="Base URL"><code className="path">{tokenHubBaseUrl}</code></Row>
+          <Row label="模型目录" hint="保存聊天 Key 后自动读取，实际对话能力以服务商为准。">
+            <button type="button" disabled={!secrets.tokenhub || tokenHubCatalog.loading} onClick={onRefreshTokenHub}>刷新模型</button>
+            <span className="status" role="status">{!secrets.tokenhub ? '请先保存聊天 Key' : tokenHubCatalog.loading ? '正在读取…' : tokenHubCatalog.error ? `无法读取目录，可手动填写。${tokenHubCatalog.error}` : tokenHubCatalog.models.length ? `已发现 ${tokenHubCatalog.models.length} 个模型` : '目录未返回模型，可手动填写。'}</span>
+          </Row>
+          <Row label="TokenHub 默认模型" hint="可从目录选择或手填 ID。聊天优先使用流式输出。"><input list="tokenhub-model-ids" aria-label="TokenHub 默认模型" className={tokenHubModelPattern.test(tokenHubModel.trim()) ? '' : 'invalid'} value={tokenHubModel} maxLength={128} onChange={(event) => setTokenHubModel(event.target.value)} onBlur={() => {
+            const model = tokenHubModel.trim()
+            if (tokenHubModelPattern.test(model)) update('model', { tokenHubModel: model })
+            else setTokenHubModel(m.tokenHubModel)
+          }} /><datalist id="tokenhub-model-ids">{tokenHubCatalog.models.map((id) => <option key={id} value={id} />)}</datalist></Row>
           </> : <>
           <Row label="API Key" hint="经系统钥匙串加密保存在本机"><SecretField service="deepseek" configured={secrets.deepseek} onSaved={onSecrets} onError={onError} /></Row>
           <Row label="Base URL" hint="OpenAI 兼容接口">
@@ -138,10 +163,11 @@ export function SettingsPage({ initialSection = 'appearance', settings, secrets,
           {m.thinking && <Row label="思考强度"><Segmented value={m.effort} onChange={(effort) => update('model', { effort })} options={[['low', '低'], ['high', '高'], ['max', '最高']]} /></Row>}
           </>}
           <Row label="整篇引用上限" hint="超过时只发送目录和摘要"><Slider value={m.fullTextLimit / 1000} min={20} max={2000} step={20} unit=" k 字符" onChange={(v) => update('model', { fullTextLimit: v * 1000 })} /></Row>
-          <Row label="连接测试"><button disabled={m.backend === 'pi' && !validPiModel(piModel.trim())} onClick={() => test('model', async () => {
-            await api.saveSettings({ ...settings, model: m.backend === 'pi' ? { ...m, piModel: piModel.trim() } : m })
-            return api.testModel()
-          })}>测试连接</button><span className="status">{status.model}</span></Row>
+          <Row label="连接测试"><button disabled={!canTestModel || status[modelTestKey] === '测试中…'} onClick={() => test(modelTestKey, async () => {
+            const result = await api.testModel(modelProvider, testValue)
+            if (modelProvider === 'pi' && !latestSettings.current.model.piEnabled) update('model', { piEnabled: true })
+            return result
+          })}>测试连接</button><span className="status">{status[modelTestKey]}</span></Row>
         </>}
 
         {section === 'translation' && <>

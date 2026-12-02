@@ -119,9 +119,7 @@ kbd { font: 11px var(--font-ui); background: var(--raised); border: 1px solid va
 .workspace-tools > button svg { flex: none }
 .bar button { -webkit-app-region: no-drag; display: flex; gap: 5px; align-items: center; padding: 5px 8px; color: var(--text-soft) } .bar button:hover, .bar button.on { background: var(--hover); color: var(--text) }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; padding-left: 4px }
-.workflow-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0 2px 4px; color: var(--text-soft); font-size: 12px }
-.workflow-controls label { display: inline-flex; align-items: center; gap: 5px }
-.compose-scope, .model-label { margin: 0 2px 6px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere }
+.model-label { margin: 0 2px 6px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere }
 .answer-card { margin: 10px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); overflow: hidden }
 .answer-card > header { display: grid; gap: 3px; padding: 10px 12px; border-bottom: 1px solid var(--line) }
 .answer-card > header span { color: var(--muted); font-size: 11px }
@@ -289,9 +287,16 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .dock { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-height: 0; min-width: 0 }
 .dock-head { height: 44px; flex: none; display: flex; gap: 2px; align-items: center; padding: 0 8px; border-bottom: 1px solid var(--line); -webkit-app-region: drag }
 .dock-head select { flex: 1; -webkit-app-region: no-drag; padding: 3px 6px } .dock-head button { -webkit-app-region: no-drag; padding: 5px; display: flex; color: var(--text-soft) } .dock-head button:hover { background: var(--hover) }
-.chat { flex: 1; min-height: 0; display: flex; flex-direction: column }
-.messages { flex: 1; overflow: auto; padding: 18px max(18px, calc((100% - var(--page)) / 2)) 8px }
-.chat.docked .messages { padding: 12px 14px 8px }
+.chat { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; --chat-gutter: 18px }
+.chat.docked { --chat-gutter: 12px }
+.chat-stage { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; container-type: inline-size }
+.chat-stage > .chat { --chat-gutter: clamp(52px, 7cqw, 66px) }
+.chat-stage > .quickbar { right: 8px }
+.chat-stage .quick-panel { width: min(252px, calc(100cqw - 62px)) }
+.messages { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; overflow-anchor: none; padding: 18px var(--chat-gutter) 8px }
+.chat.docked .messages { padding-top: 12px }
+.message-column { display: flow-root; margin-inline: auto; max-width: var(--page); overflow-wrap: anywhere }
+.message-column .md { overflow-x: auto }
 .chat-empty { color: var(--muted); padding: 20px 4px 14px; line-height: 1.65 }
 .chat-empty .expert-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: var(--accent); background: var(--accent-soft); margin-bottom: 8px }
 .chat-empty h2 { margin: 0; color: var(--text); font-weight: 620 }
@@ -301,7 +306,8 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .research-trace ul { margin: 4px 0; padding-left: 18px }
 .msg { margin: 0 0 16px } .msg.user { display: flex; flex-direction: column; align-items: flex-end }
 .msg.user .text { background: var(--accent-soft); padding: 8px 12px; border-radius: 12px 12px 3px 12px; white-space: pre-wrap; max-width: 88%; line-height: 1.6 }
-.msg.assistant .md { line-height: 1.7; font-size: 14.5px } .chat.docked .msg.assistant .md { font-size: 13.5px }
+.msg .md, .msg.user .text { font-family: var(--font-body); font-size: var(--fs); line-height: var(--lh) }
+.chat.docked :is(.msg .md, .msg.user .text) { font-size: calc(var(--fs) - 1px) }
 .md p { margin: .5em 0 } .md pre { background: var(--surface); padding: 10px; border-radius: 6px; overflow: auto } .chat.docked .md pre { background: var(--bg) } .md table { border-collapse: collapse } .md td, .md th { border: 1px solid var(--line); padding: 3px 8px } .md .katex-display { overflow-x: auto }
 .cite { display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600; padding: 0 5px; margin: 0 1px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); vertical-align: 2px; line-height: 1.6 } .cite:hover { background: var(--accent); color: var(--on-accent) }
 .reasoning { margin: 0 0 6px; color: var(--muted); font-size: 12.5px } .reasoning summary { cursor: pointer; display: flex; gap: 5px; align-items: center; list-style: none; width: fit-content }
@@ -312,29 +318,59 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px } .msg.user .chips { justify-content: flex-end; max-width: 88% }
 .chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .chip b { color: var(--accent); font-size: 11px } .chip button { display: flex; padding: 0; color: var(--muted) } button.chip:hover { border-color: var(--accent) }
-.composer { position: relative; padding: 8px max(18px, calc((100% - var(--page)) / 2)) 14px; border-top: 1px solid var(--line) } .chat.docked .composer { padding: 8px 10px 10px }
-.composer-frame { background: var(--raised); border: 1px solid var(--line); border-radius: 16px; padding: 7px 8px 6px; box-shadow: 0 2px 9px color-mix(in srgb, var(--shadow) 24%, transparent) }
+.composer { position: relative; flex: none; min-width: 0; width: min(640px, var(--page), calc(100% - 2 * var(--chat-gutter))); margin: 4px auto 14px }
+.chat.docked .composer { margin-bottom: 8px }
+.composer-frame { display: grid; gap: 2px; background: var(--raised); border: 1px solid var(--line); border-radius: 16px; padding: 6px 8px; box-shadow: 0 2px 9px color-mix(in srgb, var(--shadow) 24%, transparent) }
 .composer-frame:focus-within { border-color: color-mix(in srgb, var(--accent), var(--line) 60%) }
-.composer-frame textarea { display: block; width: 100%; resize: vertical; border: 0; background: none; padding: 5px 6px; line-height: 1.55; max-height: 27vh; min-height: 42px; outline: none }
-.composer-toolbar { gap: 4px 7px; padding: 2px; min-width: 0 }
-.composer-toolbar select { border: 0; background: none; padding: 4px 3px; font-size: 11.5px }
-.composer-toolbar .composer-thinking { gap: 1px; padding-left: 3px }
-.composer-model { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; max-width: 100%; color: var(--text-soft); padding: 5px }
-.composer-model:hover { background: var(--hover); color: var(--text) }
-.composer-model span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.composer-model svg { flex: none }
-.composer-spacer { flex: 1 }
-.context-line { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; align-items: center; margin: 5px 2px 0 }
-.context-line label { display: inline-flex; align-items: center; gap: 3px }
-.paper-context-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); margin: 5px 2px 0; font-size: 11.5px }
-.paper-context-controls label { display: inline-flex; align-items: center; min-width: 0; gap: 5px }
-.paper-context-controls label > svg { flex: none }
-.paper-context-controls select { padding: 2px 5px; max-width: min(56vw, 235px); text-overflow: ellipsis }
-.paper-context-controls p { flex-basis: 100%; margin: 0; font-size: 11px }
+.composer-frame textarea { display: block; width: 100%; min-width: 0; field-sizing: content; resize: none; border: 0; background: none; padding: 8px 6px; line-height: 20px; max-height: min(160px, 25vh); min-height: 42px; overflow-y: auto; outline: none }
+.composer-toolbar { display: flex; align-items: center; gap: 4px; min-width: 0 }
+.chat.docked .composer-frame { padding: 4px 6px }
+.chat.docked .composer-frame textarea { min-height: 36px }
+.composer-add { flex: none; width: 30px; height: 32px; display: grid; place-items: center; color: var(--text-soft); border-radius: 12px }
+.composer-model, .composer-scope { display: inline-flex; align-items: center; min-width: 0; gap: 4px; font-size: 11.5px; color: var(--text-soft) }
+.composer-model { margin-left: auto; max-width: 58%; height: 32px; padding: 4px 6px }
+.composer-model:hover, .composer-scope:hover, .composer-add:hover { background: var(--hover); color: var(--text) }
+.composer-model span, .composer-scope span, .composer-refs .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.composer-model svg, .composer-scope svg, .composer-refs .chip button { flex: none }
+.composer-meta { display: flex; align-items: center; flex-wrap: wrap; margin-top: 3px; gap: 2px 8px; color: var(--muted); font-size: 11px }
+.composer-scope { max-width: 36%; padding: 4px 5px }
+.composer-panel { position: absolute; z-index: 5; bottom: calc(100% + 4px); left: 0; display: grid; gap: 8px; width: min(100%, 330px); max-height: 55vh; overflow: auto; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--text-soft); box-shadow: 0 8px 25px var(--shadow); font-size: 12px }
+.paper-picker { width: min(620px, calc(100vw - 32px)); max-height: min(650px, calc(100dvh - 32px)); padding: 0; overflow: hidden; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 70px var(--shadow) }
+.paper-picker::backdrop { background: #0007 }
+.paper-picker-shell { display: flex; flex-direction: column; gap: 10px; max-height: min(648px, calc(100dvh - 34px)); padding: 16px }
+.paper-picker header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px }
+.paper-picker header button { display: grid; place-items: center; width: 30px; height: 30px; flex: none; color: var(--muted); border-radius: 8px }
+.paper-picker header button:hover { background: var(--hover); color: var(--text) }
+.paper-picker h2 { margin: 0 0 4px; font-size: 17px }
+.paper-picker p { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.paper-picker input[type='search'] { width: 100%; padding: 8px 10px }
+.paper-picker-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 3px }
+.paper-choice { display: flex; align-items: flex-start; gap: 8px; width: 100%; border: 1px solid transparent; border-radius: 8px; text-align: left; padding: 9px 10px; line-height: 1.45; flex: none }
+.paper-choice svg { flex: none; margin-top: 2px; color: var(--muted) }
+.paper-choice span { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere }
+.paper-choice:hover { background: var(--hover) }
+.paper-choice[aria-pressed='true'] { border-color: color-mix(in srgb, var(--accent), var(--line)); background: var(--accent-soft) }
+.paper-choice small { flex: none; color: var(--accent) }
+.paper-manual { border-color: var(--line) }
+.paper-picker .paper-picker-empty { padding: 12px 8px }
+.paper-picker footer { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line) }
+.paper-picker footer label { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted) }
+.composer-panel label { display: flex; align-items: center; gap: 5px; white-space: nowrap }
+.composer-panel select { flex: 1; min-width: 0; text-overflow: ellipsis }
+.composer-panel p { margin: 0 }
+.composer-model-panel { left: auto; right: 0; gap: 2px }
+.composer-model-option { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; text-align: left; overflow-wrap: anywhere }
+.composer-model-option:hover { background: var(--hover) }
+.composer-model-option[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent) }
+.composer-model-option small { flex: none; color: var(--muted) }
+.composer-reference-action { display: flex; align-items: center; gap: 5px; padding: 5px; text-align: left }
+.composer-reference-action:hover { background: var(--hover) }
+.composer-reference-action kbd { margin-left: auto }
+.composer-refs { margin: 4px 0 0; max-height: min(86px, 15vh); overflow: auto }
+.composer-refs .chip { min-width: 0 }
 .overview-starter { color: var(--accent); background: var(--accent-soft); padding: 5px 10px; margin-top: 6px }
 .send { width: 32px; height: 32px; flex: none; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); border-radius: 16px } .send.stop { background: var(--raised); color: var(--text); border: 1px solid var(--line) }
-.mentions { position: absolute; bottom: calc(100% - 4px); left: max(18px, calc((100% - var(--page)) / 2)); right: max(18px, calc((100% - var(--page)) / 2)); max-height: 300px; overflow: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px var(--shadow); padding: 4px; z-index: 4 }
-.chat.docked .mentions { left: 10px; right: 10px }
+.mentions { position: absolute; bottom: calc(100% + 4px); inset-inline: 0; max-height: min(300px, 55vh); overflow: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px var(--shadow); padding: 4px; z-index: 4 }
 .mentions button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px } .mentions button.on { background: var(--hover) } .mentions svg { flex: none; color: var(--muted) }
 .mentions .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .mentions small { color: var(--muted); flex: none }
 .mentions .drill { display: flex; gap: 3px; align-items: center; font-size: 11px; color: var(--accent); padding: 1px 5px; border-radius: 4px; flex: none } .mentions .drill:hover { background: var(--accent-soft) }

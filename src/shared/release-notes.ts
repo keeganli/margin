@@ -10,19 +10,17 @@ type ReleaseNote = {
 /** Bundled, offline history. An undated entry is shown only for that installed version. */
 export const releaseNotes: readonly ReleaseNote[] = [
   {
-    version: '0.2.5', publishedOn: null, channel: '试装版',
+    version: '0.2.6', publishedOn: null, channel: '试装版',
     features: [
-      '从 Agent 引用、目录或批注跳到原文后，可逐级返回刚才的阅读位置。',
-      '在应用内核对本地原 PDF 的指定文件页；链接导入的文章可复制原始来源链接。',
-      'Markdown 笔记导出分别列出出处、原文摘录、自写笔记和 AI 回答。',
-      '设置中加入可离线查看的更新日志。',
+      '聊天输入框底部居中，文字独占一行并随内容增高；可直接切换已配置的模型。',
+      '支持腾讯云 TokenHub 聊天，使用独立聊天 Key，可自动读取模型目录或手填模型 ID；回答优先使用流式输出。',
+      '证据范围改为可搜索的居中论文选择窗口；全页聊天可快捷调整主题、字体、字号和列宽。',
+      '包含 v0.2.5 未公开试装版的原文跳转与返回、应用内 PDF 核对、带出处的笔记导出和翻译进度优化。'
     ],
     fixes: [
-      '切换阅读布局或重开应用时，优先恢复同一段的阅读位置。',
-      '重新解析后保留定位不确定的笔记；无法核实的旧引用不会被当作当前证据。',
-      '翻译按 token 预算估算分批，对临时失败自动重试，阅读界面用百分比显示进度。',
+      '选中论文后，口语化总览和论文上下文确认会附上可定位的原文；检索无命中时明确区分已选论文与缺少证据。',
+      '中文输入法选词时防止误发，向上查阅聊天时不被新回复强制拉回底部。',
     ],
-    maintenance: ['集成离线 PDF 渲染资源，补充阅读锚点、跳转回退与笔记出处的回归测试。'],
   },
   {
     version: '0.2.4', publishedOn: '2026-12-01', channel: '试装版',
