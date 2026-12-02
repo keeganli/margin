@@ -1,6 +1,6 @@
 {
   "name": "margin-academic-agent",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "license": "MIT",
   "description": "A local academic reading workspace",
