@@ -12,7 +12,7 @@ import { Projects } from './projects'
 import { piAgentDir, piStream } from './pi'
 import { relevantBlocks } from './paper-agent'
 import { overviewEvidence } from './overview-evidence'
-import { agentIntent, greetingReply, overviewInstruction, verificationRequested, type AgentIntent } from '../shared/agent-intent'
+import { agentIntent, greetingReply, overviewInstruction, paperAccessInstruction, verificationRequested, type AgentIntent } from '../shared/agent-intent'
 import { runResearchTools, type ResearchTool } from './research-tools'
 import { cleanTurnOptions, type TurnOptions } from '../shared/paper-agent'
 import type { Workflow } from '../shared/workflows'
@@ -114,11 +114,18 @@ else {
       const project = chat.projectId && projects.list().find((row) => row.id === chat.projectId)
       return (!project || project.articleIds.includes(id)) && articles.list().some((article) => article.id === id && article.status === 'ready') ? id : undefined
     }
+    const paperWide = (intent: AgentIntent) => intent === 'overview' || intent === 'paper-access'
     const turnResolver = (intent: AgentIntent, config: Settings['model']) => (ref: Reference) => {
-      const source = articles.resolve(ref, intent === 'overview' ? Math.min(1800, config.fullTextLimit) : config.fullTextLimit)
-      return intent === 'overview' && source.text.length > 3600 ? { ...source, truncated: true, text: `${source.text.slice(0, 3600)}\n[仅提供本段节选]` } : source
+      const source = articles.resolve(ref, paperWide(intent) ? Math.min(1800, config.fullTextLimit) : config.fullTextLimit)
+      const max = intent === 'paper-access' ? 1600 : 3600
+      return paperWide(intent) && source.text.length > max ? { ...source, truncated: true, text: `${source.text.slice(0, max)}\n[仅提供本段节选]` } : source
     }
-    const selectPaperReply = '可以。请先在输入框的「证据范围」里选择要讲解的论文，或者在阅读该论文时打开侧边对话。选好后我会从研究问题、方法、结果和局限讲起。'
+    const selectPaperReply = '请先在输入框的「证据范围」里选择一篇论文，或者在阅读该论文时打开侧边对话。'
+    const instructionFor = (intent: AgentIntent, paperId?: string, hasSources = false) => {
+      if (intent === 'overview') return overviewInstruction
+      if (intent === 'paper-access') return paperAccessInstruction
+      return paperId && !hasSources ? '本轮已选中论文，但没有找到与问题匹配的原文段落。不要说未选择论文，也不要假装已经读过正文。可以提供一般解释，并明确区分它与未经原文核实的论文结论。' : ''
+    }
     const toolLabels: Record<ResearchTool, string> = { paper_outline: '查看论文目录', paper_search: '搜索相关原文', paper_read: '核读论文段落' }
     const turnContext = (chat: Chat, text: string, refs: Reference[], options?: TurnOptions) => {
       if (typeof text !== 'string' || text.length > 40000 || !Array.isArray(refs) || refs.length > maxRefs || !refs.every(validReference)) throw new Error('消息或引用无效。')
@@ -128,17 +135,17 @@ else {
       const paperId = permittedPaper(chat, cleaned.paperId)
       if (options?.paperId && !paperId) throw new Error('这篇论文不可用或不在当前工作区。')
       const explicit = new Set(refs.filter((ref) => ref.kind === 'article').map((ref) => ref.articleId))
-      const anchored = paperId ?? (intent === 'overview' && explicit.size === 1 ? permittedPaper(chat, [...explicit][0]) : undefined)
-      const local = intent === 'overview' && !anchored && !refs.length ? selectPaperReply : ''
+      const anchored = paperId ?? (paperWide(intent) && explicit.size === 1 ? permittedPaper(chat, [...explicit][0]) : undefined)
+      const local = paperWide(intent) && !anchored && !refs.length ? selectPaperReply : ''
       const slots = Math.max(0, maxRefs - refs.length)
       let added: Reference[] = []
       if (anchored && slots) {
         const blocks = articles.blocks(anchored)
-        if (intent === 'overview') added = overviewEvidence(anchored, blocks, refs, Math.min(8, slots))
+        if (intent === 'paper-access') added = refs.some((ref) => ref.kind === 'quote') ? [] : overviewEvidence(anchored, blocks, refs, Math.min(2, slots))
+        else if (intent === 'overview') added = overviewEvidence(anchored, blocks, refs, Math.min(8, slots))
         else if (text.trim() && !verificationRequested(text)) added = relevantBlocks(anchored, blocks, text, refs).slice(0, slots)
       }
-      const instruction = intent === 'overview' ? overviewInstruction : ''
-      return { intent, options: { ...cleaned, paperId: anchored }, local, added, instruction }
+      return { intent, options: { ...cleaned, paperId: anchored }, local, added, instruction: instructionFor(intent, anchored, refs.length + added.length > 0) }
     }
     const startReply = (chatId: string, replyId: string) => {
       const chat = chats.get(chatId)
@@ -146,7 +153,7 @@ else {
       const intent = agentIntent(last?.content ?? '')
       const config = modelConfig(last?.options)
       const paperId = permittedPaper(chat, last?.options?.paperId)
-      const local = intent === 'overview' && !paperId && !last?.refs?.length ? selectPaperReply : ''
+      const local = paperWide(intent) && !paperId && !last?.refs?.length ? selectPaperReply : ''
       const resolve = turnResolver(intent, config)
       void chats.run(chatId, replyId, async (messages, signal, onDelta) => {
         const steps: string[] = []
@@ -160,6 +167,9 @@ else {
             const result = await generate({ ...config, thinking: false }, modelMessages([{ ...last, refs: [], sources: [] }], resolve), AbortSignal.any([signal, AbortSignal.timeout(8_000)]), config.backend === 'tokenhub' ? onDelta : () => {})
             return result.content.trim() ? { content: result.content, reasoning: '' } : fallback
           } catch (error) { signal.throwIfAborted(); if (last.options?.modelId || config.backend === 'tokenhub') throw error; return fallback }
+        }
+        if (paperId && intent === 'paper-access' && last?.role === 'user' && !last.sources?.length) {
+          chats.addEvidence(messages, overviewEvidence(paperId, articles.blocks(paperId), [], 2), resolve)
         }
         if (paperId && last?.role === 'user' && verificationRequested(last.content)) {
           const pinned = last.refs ?? [], blocks = articles.blocks(paperId), cap = Math.min(4, maxRefs - pinned.length)
@@ -180,7 +190,9 @@ else {
           }
         }
         progress(intent === 'overview' ? '正在根据论文原文撰写讲解…' : '正在等待模型回答…')
-        const history = modelMessages(messages, resolve, intent === 'overview' ? overviewInstruction : '')
+        const currentTurn = messages.at(-1)
+        const history = modelMessages(intent === 'paper-access' ? messages.slice(-1) : messages, resolve,
+          instructionFor(intent, paperId, Boolean(currentTurn?.sources?.length)), paperId ? articles.title(paperId) : undefined)
         const deadline = AbortSignal.timeout(75_000)
         try {
           return { ...await generate(config, history, AbortSignal.any([signal, deadline]), onDelta), researchSteps: [...new Set(steps)] }
@@ -375,11 +387,12 @@ else {
       const chat = chats.get(id)
       const context = turnContext(chat, content, refs, options)
       if (context.local) return { chars: 0, historyTurns: 0, added: [], local: true }
-      const previous = context.intent === 'greeting' ? [] : chat.messages.filter((message) => !message.pending)
+      const previous = context.intent === 'greeting' || context.intent === 'paper-access' ? [] : chat.messages.filter((message) => !message.pending)
       const resolve = turnResolver(context.intent, modelConfig(context.options))
       const greeting = context.intent === 'greeting'
       const message = chats.draft(chat, content, greeting ? [] : refs, resolve, greeting ? 'ask' : workflow, context.options, context.added)
-      const wire = modelMessages([...previous, message], resolve, context.instruction)
+      const paperId = context.options.paperId
+      const wire = modelMessages([...previous, message], resolve, context.instruction, paperId ? articles.title(paperId) : undefined)
       return { chars: wire.reduce((n, row) => n + row.content.length, 0), historyTurns: Math.min(previous.filter((row) => row.role === 'user').length, 7), local: false,
         added: (message.sources ?? []).filter((source) => context.added.some((ref) => sameRef(ref, source.ref))) }
     })
