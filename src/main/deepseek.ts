@@ -1,4 +1,4 @@
-import type { Settings } from '../shared/settings'
+import { tokenHubBaseUrl, type Settings } from '../shared/settings'
 import { expertPrompt } from '../shared/paper-agent'
 
 export type ModelMessage = { role: 'system' | 'user' | 'assistant'; content: string }
@@ -9,23 +9,25 @@ export function useFetch(implementation: Fetch): void { http = implementation }
 const maxOutput = 200_000
 
 function request(settings: Settings['model'], key: string, messages: ModelMessage[], stream: boolean, signal?: AbortSignal) {
-  if (!key) throw new Error('请先在设置 → 模型中填写 DeepSeek API Key。')
-  return http(`${settings.baseUrl}/chat/completions`, {
+  const tokenHub = settings.backend === 'tokenhub'
+  if (!key) throw new Error(`请先在设置 → 模型中填写 ${tokenHub ? 'TokenHub' : 'DeepSeek'} API Key。`)
+  return http(`${tokenHub ? tokenHubBaseUrl : settings.baseUrl}/chat/completions`, {
     method: 'POST', redirect: 'error', signal,
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: stream ? 'text/event-stream' : 'application/json' },
     body: JSON.stringify({
-      model: settings.model, messages, stream,
-      thinking: { type: settings.thinking ? 'enabled' : 'disabled' },
-      ...(settings.thinking ? { reasoning_effort: settings.effort } : {}),
+      model: tokenHub ? settings.tokenHubModel : settings.model, messages, stream,
+      ...(tokenHub ? {} : { thinking: { type: settings.thinking ? 'enabled' : 'disabled' }, ...(settings.thinking ? { reasoning_effort: settings.effort } : {}) }),
     }),
   })
 }
 
-async function failure(response: Response): Promise<Error> {
+async function failure(response: Response, provider = 'DeepSeek'): Promise<Error> {
   let detail = ''
-  try { detail = ((await response.json()) as { error?: { message?: string } }).error?.message ?? '' } catch { /* not JSON */ }
+  if (provider === 'DeepSeek') {
+    try { detail = ((await response.json()) as { error?: { message?: string } }).error?.message ?? '' } catch { /* not JSON */ }
+  } else { await response.body?.cancel().catch(() => {}) }
   const hint = response.status === 401 ? 'API Key 无效。' : response.status === 402 ? '账户余额不足。' : response.status === 429 ? '请求过于频繁，请稍后重试。' : ''
-  return new Error(`DeepSeek 请求失败（HTTP ${response.status}）。${hint}${detail ? ` ${detail.slice(0, 200)}` : ''}`)
+  return new Error(`${provider} 请求失败（HTTP ${response.status}）。${hint}${detail ? ` ${detail.slice(0, 200)}` : ''}`)
 }
 
 /** Streams a chat completion; calls `onDelta` for every content / reasoning chunk. */
@@ -61,9 +63,9 @@ export async function stream(settings: Settings['model'], key: string, messages:
   return { content, reasoning }
 }
 
-export async function complete(settings: Settings['model'], key: string, messages: ModelMessage[]): Promise<string> {
-  const response = await request(settings, key, messages, false, AbortSignal.timeout(180_000))
-  if (!response.ok) throw await failure(response)
+export async function complete(settings: Settings['model'], key: string, messages: ModelMessage[], signal = AbortSignal.timeout(180_000)): Promise<string> {
+  const response = await request(settings, key, messages, false, signal)
+  if (!response.ok) throw await failure(response, settings.backend === 'tokenhub' ? 'TokenHub' : 'DeepSeek')
   const data = await response.json() as { choices?: { message?: { content?: string } }[] }
   const answer = data.choices?.[0]?.message?.content?.trim()
   if (!answer) throw new Error('模型没有返回内容。')

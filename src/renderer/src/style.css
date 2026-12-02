@@ -313,23 +313,31 @@ mark.mk { color: inherit; border-radius: 3px; padding: 0 1px; box-decoration-bre
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px } .msg.user .chips { justify-content: flex-end; max-width: 88% }
 .chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .chip b { color: var(--accent); font-size: 11px } .chip button { display: flex; padding: 0; color: var(--muted) } button.chip:hover { border-color: var(--accent) }
-.composer { position: relative; flex: none; min-width: 0; width: min(var(--page), calc(100% - 2 * var(--chat-gutter))); margin: 4px auto 12px }
+.composer { position: relative; flex: none; min-width: 0; width: min(640px, var(--page), calc(100% - 2 * var(--chat-gutter))); margin: 4px auto 14px }
 .chat.docked .composer { margin-bottom: 8px }
-.composer-frame { display: flex; align-items: flex-end; gap: 4px; background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 4px; box-shadow: 0 2px 9px color-mix(in srgb, var(--shadow) 24%, transparent) }
+.composer-frame { display: grid; gap: 2px; background: var(--raised); border: 1px solid var(--line); border-radius: 16px; padding: 6px 8px; box-shadow: 0 2px 9px color-mix(in srgb, var(--shadow) 24%, transparent) }
 .composer-frame:focus-within { border-color: color-mix(in srgb, var(--accent), var(--line) 60%) }
-.composer-frame textarea { flex: 1; display: block; min-width: 0; field-sizing: content; resize: none; border: 0; background: none; padding: 6px 3px; line-height: 20px; max-height: min(160px, 25vh); min-height: 32px; overflow-y: auto; outline: none }
+.composer-frame textarea { display: block; width: 100%; min-width: 0; field-sizing: content; resize: none; border: 0; background: none; padding: 8px 6px; line-height: 20px; max-height: min(160px, 25vh); min-height: 42px; overflow-y: auto; outline: none }
+.composer-toolbar { display: flex; align-items: center; gap: 4px; min-width: 0 }
+.chat.docked .composer-frame { padding: 4px 6px }
+.chat.docked .composer-frame textarea { min-height: 36px }
 .composer-add { flex: none; width: 30px; height: 32px; display: grid; place-items: center; color: var(--text-soft); border-radius: 12px }
 .composer-model, .composer-scope { display: inline-flex; align-items: center; min-width: 0; gap: 4px; font-size: 11.5px; color: var(--text-soft) }
-.composer-model { max-width: 32%; height: 32px; padding: 4px }
+.composer-model { margin-left: auto; max-width: 58%; height: 32px; padding: 4px 6px }
 .composer-model:hover, .composer-scope:hover, .composer-add:hover { background: var(--hover); color: var(--text) }
 .composer-model span, .composer-scope span, .composer-refs .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .composer-model svg, .composer-scope svg, .composer-refs .chip button { flex: none }
 .composer-meta { display: flex; align-items: center; flex-wrap: wrap; margin-top: 3px; gap: 2px 8px; color: var(--muted); font-size: 11px }
-.composer-scope { max-width: 100%; padding: 2px 5px }
+.composer-scope { max-width: 36%; padding: 4px 5px }
 .composer-panel { position: absolute; z-index: 5; bottom: calc(100% + 4px); left: 0; display: grid; gap: 8px; width: min(100%, 330px); max-height: 55vh; overflow: auto; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--text-soft); box-shadow: 0 8px 25px var(--shadow); font-size: 12px }
 .composer-panel label { display: flex; align-items: center; gap: 5px; white-space: nowrap }
 .composer-panel select { flex: 1; min-width: 0; text-overflow: ellipsis }
 .composer-panel p { margin: 0 }
+.composer-model-panel { left: auto; right: 0; gap: 2px }
+.composer-model-option { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; text-align: left; overflow-wrap: anywhere }
+.composer-model-option:hover { background: var(--hover) }
+.composer-model-option[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent) }
+.composer-model-option small { flex: none; color: var(--muted) }
 .composer-reference-action { display: flex; align-items: center; gap: 5px; padding: 5px; text-align: left }
 .composer-reference-action:hover { background: var(--hover) }
 .composer-reference-action kbd { margin-left: auto }
