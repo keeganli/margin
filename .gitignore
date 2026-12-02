@@ -12,3 +12,7 @@ pi-session-*.html
 
 # Local development checklists, never published
 docs/releases/*-plan.md
+
+# Internal documentation, never published
+/docs/
+/agent.md
