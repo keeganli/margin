@@ -22,6 +22,7 @@ if (process.argv.includes('--version')) { console.log('codex-cli 0.172.0'); proc
 log({ argv: process.argv.slice(2) })
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let buffer = ''
+process.stdin.on('end', () => process.exit(0))
 process.stdin.on('data', (chunk) => {
   buffer += chunk
   let at

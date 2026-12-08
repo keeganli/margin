@@ -72,7 +72,11 @@ class AppServer {
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error) }
     this.pending.clear()
     for (const listener of this.listeners) listener({ method: 'margin/closed' })
+    // EOF on stdin ends app-server cleanly; the signal covers a child that stopped reading.
+    this.child.stdin.end()
     this.child.kill()
+    const force = setTimeout(() => { if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill('SIGKILL') }, 2000)
+    force.unref()
   }
 }
 
@@ -222,7 +226,8 @@ export class CodexEngine implements Engine {
       io.signal.addEventListener('abort', abort, { once: true })
       if (io.signal.aborted) { abort(); return }
       server.request<{ turn?: { id?: string } }>('turn/start', { threadId, input: [{ type: 'text', text }], ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, 120_000)
-        .then((started) => { turnId = started.turn?.id; if (io.signal.aborted) interrupt() })
+        // Events can arrive before this reply: a tool call or a stop seen earlier is acted on now.
+        .then((started) => { turnId = started.turn?.id; if (io.signal.aborted || failure) interrupt() })
         .catch((error: Error) => finish(error))
     })
   }

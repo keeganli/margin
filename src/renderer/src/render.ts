@@ -106,7 +106,7 @@ export function applyMarks(root: HTMLElement, marks: Mark[]): void {
 /** Translated text of a block: headings as plain inline text, captions with the bold "图 3" prefix, the rest as markdown. */
 export function renderTranslation(block: Block, text: string): string {
   if (block.kind === 'heading') return sanitize(inline(text.replace(/^#{1,6}\s+/, '')))
-  if (block.kind === 'figure' || block.kind === 'table') return sanitize(caption(text))
+  if (block.kind === 'figure' || block.kind === 'table') return sanitize(caption(text.replace(/^\[(?:图|表)\]\s*/, '')))
   if (block.kind === 'callout') return sanitize(`<blockquote class="callout">${inline(text)}</blockquote>`)
   return sanitize(markdown(text))
 }
