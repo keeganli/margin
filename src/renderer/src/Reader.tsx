@@ -1,10 +1,9 @@
-import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Baseline, Bold, ChevronDown, ChevronUp, Copy, Eraser, FileText, Highlighter, Link, MessageSquarePlus, MessageSquareText, Quote, Underline, X } from 'lucide-react'
-import { markColors, type Article, type ArticleContent, type ArticleNote, type MarkColor, type MarkKind, type Mark, type Translations } from '../../shared/articles'
+import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Baseline, Bold, ChevronDown, ChevronUp, Copy, Eraser, FileText, Highlighter, Link, MessageSquarePlus, Underline, X } from 'lucide-react'
+import { markColors, type Article, type ArticleContent, type MarkColor, type MarkKind, type Mark, type Translations } from '../../shared/articles'
 import { blockSource, pdfPage, type Block } from '../../shared/blocks'
-import type { Reference } from '../../shared/chat'
 import type { TranslationView } from '../../shared/settings'
-import { units } from '../../shared/translate'
+import type { Anchor, Thread } from '../../shared/study'
 import { api, errorText } from './api'
 import { BlockView } from './Block'
 import { Lightbox, type Gallery } from './Lightbox'
@@ -21,22 +20,23 @@ type Props = {
   onScrollPosition?: (anchor: ReadingAnchor) => void
   content: ArticleContent
   blocks: Block[]
-  notesCollapsed: boolean
   translations: Translations
   view: TranslationView
-  translating: boolean
+  guides: Record<string, string>
+  guidesCollapsed: boolean
+  threads: Thread[]
+  activeThread: string | null
+  marginOpen: boolean
+  /** The comment margin, laid out beside the article inside the same scroller. */
+  margin?: ReactNode
+  grid: React.RefObject<HTMLDivElement | null>
+  onAnnotate: (anchor: Anchor) => void
+  onShowThreads: (block: string) => void
   onChange: (update: (content: ArticleContent) => ArticleContent) => void
-  onQuote: (ref: Reference, ask: boolean) => void
-  onContinue: (note: ArticleNote) => void
   onError: (message: string) => void
 }
 
-const emptyMarks: Mark[] = [], emptyNotes: ArticleNote[] = []
-function groupBy<T extends { block: string }>(rows: T[]) {
-  const map = new Map<string, T[]>()
-  for (const row of rows) map.set(row.block, [...(map.get(row.block) ?? []), row])
-  return map
-}
+const emptyMarks: Mark[] = []
 /** Titles such as product names often come back unchanged; showing them twice adds nothing. */
 const sameText = (block: Block, translation?: string) => Boolean(translation) &&
   translation!.replace(/\s+/g, ' ').trim() === (block.kind === 'heading' ? block.text : block.kind === 'figure' || block.kind === 'table' ? block.caption ?? '' : block.md).replace(/\s+/g, ' ').trim()
@@ -44,11 +44,24 @@ const colorNames: Record<MarkColor, string> = { yellow: '黄', green: '绿', blu
 const highlights = typeof CSS !== 'undefined' && 'highlights' in CSS ? CSS.highlights : null
 const PdfPreview = lazy(() => import('./PdfPreview'))
 
-export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleId, article, initialScroll, onScrollPosition, content, blocks, notesCollapsed, translations, view, translating, onChange, onQuote, onContinue, onError }, ref) {
+/** A DOM range for character offsets inside one block's original text. */
+function rangeIn(body: Element, start: number, end: number): Range | null {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+  let position = 0, range: Range | null = null
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const length = (node as Text).length
+    if (!range && start < position + length) { range = document.createRange(); range.setStart(node, start - position) }
+    if (range && end <= position + length) { range.setEnd(node, end - position); return range }
+    position += length
+  }
+  return null
+}
+
+export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleId, article, initialScroll, onScrollPosition, content, blocks, translations, view, guides, guidesCollapsed, threads, activeThread, marginOpen, margin, grid, onAnnotate, onShowThreads, onChange, onError }, ref) {
   const scroller = useRef<HTMLDivElement>(null)
   const [activeBlock, setActiveBlock] = useState<string | null>(null)
   const reading = useReadingPosition(scroller, initialScroll, (anchor) => { setActiveBlock(anchor.blockId); onScrollPosition?.(anchor) })
-  useLayoutEffect(() => { reading.reflow() }, [blocks, view, translations, notesCollapsed])
+  useLayoutEffect(() => { reading.reflow() }, [blocks, view, translations, marginOpen])
   const [pdf, setPdf] = useState<{ page: number; length: number } | null>(null)
   const [sourceBusy, setSourceBusy] = useState(false)
   const [sourceCopied, setSourceCopied] = useState(false)
@@ -69,18 +82,23 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
   const [pending, setPending] = useState<Pending | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [lastColor, setLastColor] = useState<{ highlight: MarkColor; text: MarkColor }>({ highlight: 'yellow', text: 'red' })
-  const [compose, setCompose] = useState<string | null>(null)
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   const [find, setFind] = useState<{ query: string; index: number; count: number } | null>(null)
   const findInput = useRef<HTMLInputElement>(null)
   const matches = useRef<Range[]>([])
   const [gallery, setGallery] = useState<Gallery | null>(null)
-  const translatable = useMemo(() => new Set(units(blocks).map((u) => u.id)), [blocks])
-  const marksBy = useMemo(() => groupBy(content.marks), [content.marks])
+  const marksBy = useMemo(() => {
+    const map = new Map<string, Mark[]>()
+    for (const mark of content.marks) map.set(mark.block, [...(map.get(mark.block) ?? []), mark])
+    return map
+  }, [content.marks])
+  const threadCount = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const thread of threads) if (thread.anchor && !thread.uncertain) map.set(thread.anchor.block, (map.get(thread.anchor.block) ?? 0) + 1)
+    return map
+  }, [threads])
   const damagedBlock = useMemo(() => blocks.find((block) => blockSource(block).includes('\uFFFD')), [blocks])
 
-  // Size figures from their pixel size relative to a full-width figure (~950 px in MinerU crops), so
-  // small inline graphics stay small and large figures fill the page without being upscaled.
+  // Size figures from their pixel size relative to a full-width figure (~950 px in MinerU crops).
   useEffect(() => {
     const root = scroller.current
     if (!root) return
@@ -107,8 +125,6 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
       translation: view === 'original' ? undefined : figure.closest('.block')?.querySelector(':scope > .trans')?.textContent ?? undefined,
     })
   }
-  const notesBy = useMemo(() => groupBy(content.notes.filter((note) => !note.uncertain)), [content.notes])
-  const unplaced = content.notes.filter((note) => note.uncertain || !ids.has(note.block))
 
   const scrollTo = (blockId: string) => {
     const root = scroller.current
@@ -122,16 +138,51 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
     find: () => { setFind((f) => f ?? { query: window.getSelection()?.toString().trim().slice(0, 100) ?? '', index: 0, count: 0 }); setTimeout(() => findInput.current?.select()) },
     scrollTo, position: reading.capture, restore: reading.restore,
   }))
-  useEffect(() => { setPending(null); setMenu(null); setCompose(null); setFind(null) }, [articleId])
+  useEffect(() => { setPending(null); setMenu(null); setFind(null) }, [articleId])
 
-  // In-article search with the CSS Custom Highlight API: no DOM changes, so marks and selection offsets stay intact.
+  // The text each thread asks about: a highlight for a selection (CSS Custom Highlight API, so marks and
+  // selection offsets stay intact), a frame around the paragraph when the thread is about the whole block.
+  useEffect(() => {
+    const root = scroller.current
+    if (!root) return
+    const all: Range[] = [], current: Range[] = [], framed: HTMLElement[] = []
+    const find = (element: Element | null | undefined, quote: string) => {
+      const text = element?.textContent ?? ''
+      const at = quote ? text.indexOf(quote) : -1
+      return element && at >= 0 ? rangeIn(element, at, at + quote.length) : null
+    }
+    for (const thread of threads) {
+      const anchor = thread.anchor
+      if (!anchor || thread.uncertain) continue
+      const section = root.querySelector<HTMLElement>(`article [data-block="${CSS.escape(anchor.block)}"]`)
+      if (!section) continue
+      const body = section.querySelector('.body')
+      const quote = anchor.quote?.trim() ?? ''
+      const range = (anchor.start !== undefined && anchor.end !== undefined && body ? rangeIn(body, anchor.start, anchor.end) : null)
+        ?? find(body, quote) ?? find(section.querySelector('.trans'), quote)
+      const on = thread.id === activeThread
+      if (range) (on ? current : all).push(range)
+      else { section.classList.add('anchored'); if (on) section.classList.add('anchored-active'); framed.push(section) }
+    }
+    if (highlights) {
+      highlights.delete('thread'); highlights.delete('thread-active')
+      if (all.length) highlights.set('thread', new Highlight(...all))
+      if (current.length) highlights.set('thread-active', new Highlight(...current))
+    }
+    return () => {
+      highlights?.delete('thread'); highlights?.delete('thread-active')
+      for (const section of framed) section.classList.remove('anchored', 'anchored-active')
+    }
+  }, [threads, activeThread, content, blocks, view, translations])
+
+  // In-article search with the CSS Custom Highlight API.
   useEffect(() => {
     highlights?.delete('find'); highlights?.delete('find-current')
     matches.current = []
     const needle = find?.query.trim().toLowerCase()
     const root = scroller.current?.querySelector('article')
     if (!needle || !root) { if (find && find.count) setFind({ ...find, count: 0, index: 0 }); return }
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.parentElement?.closest('.body:not([hidden]), .note, .trans') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT })
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.parentElement?.closest('.body:not([hidden]), .trans, .guide') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT })
     for (let node = walker.nextNode(); node && matches.current.length < 2000; node = walker.nextNode()) {
       const text = (node.textContent ?? '').toLowerCase()
       for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length)) {
@@ -147,8 +198,8 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
     highlights?.delete('find-current')
     if (!range || !find) return
     highlights?.set('find-current', new Highlight(range))
-    const box = range.getBoundingClientRect(), view = scroller.current!.getBoundingClientRect()
-    if (box.top < view.top + 60 || box.bottom > view.bottom - 60) scroller.current!.scrollTop += box.top - view.top - view.height / 3
+    const box = range.getBoundingClientRect(), frame = scroller.current!.getBoundingClientRect()
+    if (box.top < frame.top + 60 || box.bottom > frame.bottom - 60) scroller.current!.scrollTop += box.top - frame.top - frame.height / 3
   }, [find?.index, find?.count]) // eslint-disable-line react-hooks/exhaustive-deps
   const step = (delta: number) => setFind((f) => f && f.count ? { ...f, index: (f.index + delta + f.count) % f.count } : f)
 
@@ -158,8 +209,8 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
     if (!selection || selection.isCollapsed || !selection.rangeCount) return null
     const range = selection.getRangeAt(0)
     const element = (node: Node) => node instanceof Element ? node : node.parentElement
-    const section = element(range.startContainer)?.closest<HTMLElement>('[data-block]')
-    if (!section || section !== element(range.endContainer)?.closest('[data-block]') || element(range.startContainer)?.closest('.note, .editor')) return null
+    const section = element(range.startContainer)?.closest<HTMLElement>('article [data-block]')
+    if (!section || section !== element(range.endContainer)?.closest('article [data-block]') || element(range.startContainer)?.closest('.guide')) return null
     const text = range.toString().slice(0, 8000)
     if (!text.trim()) return null
     const rect = range.getBoundingClientRect()
@@ -172,12 +223,12 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
   }
   const onSelect = () => { if (!menu) setPending(readSelection()) }
   const onContextMenu = (event: React.MouseEvent) => {
+    if (!(event.target as HTMLElement).closest('article')) return
     const section = (event.target as HTMLElement).closest<HTMLElement>('[data-block]')
-    if ((event.target as HTMLElement).closest('textarea, input, .note')) return
+    if ((event.target as HTMLElement).closest('textarea, input')) return
     event.preventDefault()
     const selection = readSelection()
     setPending(null)
-    // Keep the menu inside the window.
     const x = Math.min(event.clientX, window.innerWidth - 280), y = Math.min(event.clientY, window.innerHeight - (selection?.markable ? 360 : 200))
     setMenu({ x, y, selection, block: selection?.block ?? section?.dataset.block ?? null })
   }
@@ -204,32 +255,12 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
     attempt(async () => { const marks = await api.unmark(articleId, block, start, end); onChange((c) => ({ ...c, marks })) })
   }
   const overlaps = (target: Pending | null) => Boolean(target?.markable && (marksBy.get(target.block) ?? []).some((m) => m.start < target.end && m.end > target.start))
-  const quote = (target: Pending, ask: boolean) => {
-    const equation = ask && blocks.some((block) => block.id === target.block && block.kind === 'math')
-    onQuote(equation ? { kind: 'block', articleId, blockId: target.block } : { kind: 'quote', articleId, blockId: target.block, text: target.text }, ask)
+  const annotate = (target: Pending) => {
+    onAnnotate({ block: target.block, quote: target.text.trim().slice(0, 2000), ...(target.markable ? { start: target.start, end: target.end } : {}) })
     done()
   }
   const blockText = (id: string) => document.getElementById(id)?.querySelector('.body')?.textContent?.trim() ?? ''
-
-  const explain = useCallback((note: ArticleNote) => {
-    setBusy((s) => new Set(s).add(note.id))
-    api.explain(articleId, note.id)
-      .then((updated) => onChange((c) => ({ ...c, notes: c.notes.map((n) => n.id === updated.id ? updated : n) })))
-      .catch((e) => onError(errorText(e)))
-      .finally(() => setBusy((s) => { const next = new Set(s); next.delete(note.id); return next }))
-  }, [articleId, onChange, onError])
-  const save = useCallback(async (block: string, body: string, noteId?: string) => {
-    try {
-      const note = await api.saveNote(articleId, block, body, noteId)
-      onChange((c) => ({ ...c, notes: c.notes.some((n) => n.id === note.id) ? c.notes.map((n) => n.id === note.id ? note : n) : [...c.notes, note] }))
-      if (/^@agent\b/i.test(note.body) && note.answer === undefined) explain(note)
-      return true
-    } catch (e) { onError(errorText(e)); return false }
-  }, [articleId, onChange, onError, explain])
-  const remove = useCallback((note: ArticleNote) => {
-    if (!window.confirm('删除这条笔记？')) return
-    api.deleteNote(articleId, note.id).then(() => onChange((c) => ({ ...c, notes: c.notes.filter((n) => n.id !== note.id) }))).catch((e) => onError(errorText(e)))
-  }, [articleId, onChange, onError])
+  const annotateBlock = (block: string) => onAnnotate({ block })
 
   return (
     <div className="reader">
@@ -254,23 +285,17 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
           <button title="关闭 (Esc)" onClick={() => setFind(null)}><X size={14} /></button>
         </div>
       )}
-      <div className="reading" ref={scroller} onMouseUp={() => setTimeout(onSelect)} onKeyUp={onSelect} onClick={onClick} onContextMenu={onContextMenu} onScroll={() => { reading.scroll(); if (pending) setPending(null); if (menu) setMenu(null) }}>
-        <article className={`view-${view}`}>{blocks.map((b) => (
-          <BlockView key={b.id} block={b} articleId={articleId} assets={content.assets}
-            marks={marksBy.get(b.id) ?? emptyMarks} notes={notesBy.get(b.id) ?? emptyNotes}
-            composing={compose === b.id} collapsed={notesCollapsed} busy={busy}
-            translation={sameText(b, translations[b.id]) ? undefined : translations[b.id]} view={view} pending={translating && translatable.has(b.id) && !translations[b.id]}
-            onCompose={setCompose} onSave={save} onDelete={remove} onExplain={explain} onContinue={onContinue} />))}
-        </article>
-        {unplaced.length > 0 && <section className="unplaced-notes" aria-label="未定位笔记">
-          <h3>未能确认原文位置的笔记</h3>
-          {unplaced.map((note) => <div className="note" key={note.id}>
-            {note.evidence?.excerpt && <details><summary>查看保存的摘录</summary><blockquote>{note.evidence.excerpt}</blockquote></details>}
-            {note.body && <p>{note.body}</p>}
-            {note.answer && <div className="answer"><strong>AI 回答</strong><p>{note.answer}</p></div>}
-            <button onClick={() => remove(note)}>删除笔记</button>
-          </div>)}
-        </section>}
+      <div className="reading" ref={scroller} onMouseUp={(e) => { if ((e.target as HTMLElement).closest('article')) setTimeout(onSelect) }} onKeyUp={onSelect} onClick={onClick} onContextMenu={onContextMenu}
+        onScroll={() => { reading.scroll(); if (pending) setPending(null); if (menu) setMenu(null) }}>
+        <div className={`paper-grid${marginOpen ? ' with-margin' : ''}`} ref={grid}>
+          <article className={`view-${view}`}>{blocks.map((b) => (
+            <BlockView key={b.id} block={b} articleId={articleId} assets={content.assets} marks={marksBy.get(b.id) ?? emptyMarks}
+              translation={sameText(b, translations[b.id]) ? undefined : translations[b.id]} view={view}
+              guide={guides[b.id]} guidesCollapsed={guidesCollapsed} threads={threadCount.get(b.id) ?? 0} marginOpen={marginOpen}
+              onAnnotate={annotateBlock} onShowThreads={onShowThreads} />))}
+          </article>
+          {marginOpen && margin}
+        </div>
       </div>
       {pdf && <Suspense fallback={<div className="toast" role="status">正在加载 PDF 预览…</div>}>
         <PdfPreview articleId={articleId} initialPage={pdf.page} length={pdf.length} onClose={() => setPdf(null)} />
@@ -285,14 +310,13 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
             {overlaps(pending) && <button title="清除选区内的标记" onClick={() => clearMarks(pending)}><Eraser size={14} /></button>}
             <span className="sep" />
           </>}
-          <button title="在这一段写笔记" onClick={() => { setCompose(pending.block); done() }}><MessageSquareText size={14} /></button>
-          <button title="引用到对话（附同节相邻原文）" onClick={() => quote(pending, false)}><Quote size={14} /></button>
-          <button title="问 Agent" onClick={() => quote(pending, true)}><MessageSquarePlus size={14} /></button>
+          <button className="float-text" title="批注这段文字，可以问 AI" onClick={() => annotate(pending)}><MessageSquarePlus size={14} />批注</button>
         </div>
       )}
       {menu && (
         <div className="ctx" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.preventDefault()}>
           {menu.selection ? <>
+            <button role="menuitem" onClick={() => annotate(menu.selection!)}><MessageSquarePlus size={14} />批注 / 问 AI</button>
             <button role="menuitem" onClick={() => { void navigator.clipboard.writeText(menu.selection!.text); done() }}><Copy size={14} />复制<kbd>⌘C</kbd></button>
             {menu.selection.markable && <>
               <hr />
@@ -304,17 +328,10 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
                 <button key={color} role="menuitem" title={`文字：${colorNames[color]}`} className={`swatch tc tc-${color}`} onClick={() => applyMark(menu.selection, 'color', color)}>A</button>))}</div>
               {overlaps(menu.selection) && <button role="menuitem" onClick={() => clearMarks(menu.selection)}><Eraser size={14} />清除标记</button>}
             </>}
-            <hr />
-            <button role="menuitem" onClick={() => { setCompose(menu.selection!.block); done() }}><MessageSquareText size={14} />写笔记</button>
-            <button role="menuitem" onClick={() => quote(menu.selection!, false)}><Quote size={14} />引用到对话</button>
-            <button role="menuitem" onClick={() => quote(menu.selection!, true)}><MessageSquarePlus size={14} />问 Agent</button>
           </> : menu.block ? <>
-            <button role="menuitem" onClick={() => { setCompose(menu.block); done() }}><MessageSquareText size={14} />在这一段写笔记</button>
-            <button role="menuitem" onClick={() => { onQuote({ kind: 'block', articleId, blockId: menu.block! }, false); done() }}><Quote size={14} />引用这一段及同节上下文</button>
-            <button role="menuitem" onClick={() => { onQuote({ kind: 'block', articleId, blockId: menu.block! }, true); done() }}><MessageSquarePlus size={14} />带同节上下文提问</button>
-            <hr />
+            <button role="menuitem" onClick={() => { annotateBlock(menu.block!); done() }}><MessageSquarePlus size={14} />批注这一段</button>
             <button role="menuitem" onClick={() => { void navigator.clipboard.writeText(blockText(menu.block!)); done() }}><Copy size={14} />复制这一段</button>
-          </> : <p className="empty">选中文字后右键可加粗、划线、高亮</p>}
+          </> : <p className="empty">选中文字后右键可批注、加粗、划线、高亮</p>}
           {menu.block && (article.url || pageAt(ids.get(menu.block)) !== undefined) && <>
             <hr /><button role="menuitem" disabled={sourceBusy} onClick={() => { setMenu(null); void openOriginal(pageAt(ids.get(menu.block!))) }}>
               <FileText size={14} />{article.url ? '复制来源链接' : `原 PDF 第 ${pageAt(ids.get(menu.block))} 页`}

@@ -51,18 +51,16 @@ export function renderBlock(block: Block, articleId: string, assets: Record<stri
   return sanitize(html, articleId, assets)
 }
 
-/** Markdown from the model or the user, with `[S1]` citations turned into clickable chips. */
-const citation = /\[((?:S\d{1,6}|P\d{1,2}:b-[a-z0-9]{1,8}(?:-\d{1,5})?)(?:\s*[,，;；]\s*(?:S\d{1,6}|P\d{1,2}:b-[a-z0-9]{1,8}(?:-\d{1,5})?))*)\]/g
-
+/** `[b-3f2a]` / `[b-3f2a, b-9c01]` anchors in an answer. */
+const citation = /\[(b-[a-z0-9]{1,8}(?:-\d{1,5})?(?:\s*[,，;；]\s*b-[a-z0-9]{1,8}(?:-\d{1,5})?)*)\]/g
 /**
- * Markdown with clickable citations. `labels` maps a source ID (`S1`, or an anchor such as `P1:b-3f2a`) to
- * the text shown on its chip. Anchors not yet resolved (still streaming) render as a quiet placeholder.
+ * Markdown from the model with block anchors turned into small buttons. `label` names a block (e.g. its
+ * section number); anchors the article does not have are dropped rather than shown as broken links.
  */
-export function renderMessage(content: string, labels: ReadonlySet<string> | ReadonlyMap<string, string>): string {
-  const label = (id: string) => labels instanceof Map ? labels.get(id) : (labels as ReadonlySet<string>).has(id) ? id : undefined
+export function renderAnswer(content: string, label: (blockId: string) => string | undefined): string {
   const template = document.createElement('template')
   template.innerHTML = sanitize(markdown(content))
-  for (const tag of template.content.querySelectorAll('.cite, [data-source]')) { tag.classList.remove('cite'); tag.removeAttribute('data-source') }
+  for (const tag of template.content.querySelectorAll('.cite, [data-block]')) { tag.classList.remove('cite'); tag.removeAttribute('data-block') }
   const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
   const nodes: Text[] = []
   for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement?.closest('code, pre, .katex, button')) nodes.push(node as Text)
@@ -71,14 +69,11 @@ export function renderMessage(content: string, labels: ReadonlySet<string> | Rea
     if (!matches.length) continue
     const part = document.createDocumentFragment(); let end = 0
     for (const match of matches) {
-      const items = match[1].split(/\s*[,，;；]\s*/)
-      const known = items.filter((id) => label(id) !== undefined || id.includes(':'))
-      if (!known.length) continue
       part.append(node.data.slice(end, match.index))
-      for (const id of known) {
+      for (const id of match[1].split(/\s*[,，;；]\s*/)) {
         const text = label(id)
-        if (text === undefined) { const dot = document.createElement('span'); dot.className = 'cite pending'; dot.textContent = '·'; part.append(dot); continue }
-        const cite = document.createElement('button'); cite.type = 'button'; cite.className = 'cite'; cite.dataset.source = id; cite.textContent = text
+        if (text === undefined) continue
+        const cite = document.createElement('button'); cite.type = 'button'; cite.className = 'cite'; cite.dataset.block = id; cite.textContent = text
         part.append(cite)
       }
       end = match.index + match[0].length
@@ -87,10 +82,6 @@ export function renderMessage(content: string, labels: ReadonlySet<string> | Rea
   }
   return template.innerHTML
 }
-
-/** Answer text without citation anchors, for copying and saving as a note. */
-export const plainAnswer = (content: string) => content.replace(/\s?\[P\d{1,2}:b-[a-z0-9-]+(?:\s*[,，;；]\s*P\d{1,2}:b-[a-z0-9-]+)*\]/g, '')
-
 export function applyMarks(root: HTMLElement, marks: Mark[]): void {
   for (const mark of marks) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -114,8 +105,8 @@ export function applyMarks(root: HTMLElement, marks: Mark[]): void {
 
 /** Translated text of a block: headings as plain inline text, captions with the bold "图 3" prefix, the rest as markdown. */
 export function renderTranslation(block: Block, text: string): string {
-  if (block.kind === 'heading') return sanitize(inline(text))
-  if (block.kind === 'figure' || block.kind === 'table') return sanitize(caption(text))
+  if (block.kind === 'heading') return sanitize(inline(text.replace(/^#{1,6}\s+/, '')))
+  if (block.kind === 'figure' || block.kind === 'table') return sanitize(caption(text.replace(/^\[(?:图|表)\]\s*/, '')))
   if (block.kind === 'callout') return sanitize(`<blockquote class="callout">${inline(text)}</blockquote>`)
   return sanitize(markdown(text))
 }

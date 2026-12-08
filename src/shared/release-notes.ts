@@ -12,6 +12,16 @@ type ReleaseNote = {
 /** Bundled, offline history. An undated entry is shown only for that installed version. */
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    version: '0.4.0', publishedOn: '2026-12-08', channel: '试装版',
+    features: [
+      'AI 学习：导入后不再自动翻译。点「AI 学习」，AI 先通读全文、写下各节导读和术语表，再按章节从头到尾翻译，译文前后一致。一次学习一篇，可暂停，退出后从中断处继续。',
+      '批注即提问：选中文字或点段落旁的 +，在右侧批注栏写下想法或直接问 AI。AI 记得它读过、翻过的整篇论文，回答里的出处可点回原文。批注卡片对齐原文，像 Word / Google Docs。',
+      'AI 引擎可选本机 Codex（ChatGPT 登录）、本机 Pi，或 DeepSeek、腾讯云 TokenHub API；每个引擎都能选模型和思考程度，默认最高。',
+      '重做文库首页：继续阅读、AI 学习进度和全部文献；支持把 PDF 拖进窗口导入。',
+    ],
+    maintenance: ['移除聊天对话、项目和 Hy-MT 翻译。旧的对话和项目文件保留在数据目录中；旧笔记自动变成批注。'],
+  },
+  {
     version: '0.3.0', publishedOn: '2026-12-02', channel: '试装版',
     features: [
       '研究搭档改为工具调用 Agent：模型自己查目录、搜索、按编号找公式图表、读原文和笔记，每轮最多 8 步。DeepSeek 与 TokenHub 使用原生工具调用，本机 Pi 按整篇或目录直发。',

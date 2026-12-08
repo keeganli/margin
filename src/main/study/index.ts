@@ -1,0 +1,198 @@
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { Translations } from '../../shared/articles'
+import type { Block } from '../../shared/blocks'
+import type { EngineId, Settings } from '../../shared/settings'
+import { addUsage, type StudyNotes, type StudyState } from '../../shared/study'
+import { units } from '../../shared/translate'
+import { EngineFatal, type Engines, type Message, type NativeRef, type TurnResult } from '../engines'
+import { parseNotes, parseTranslation, type Problem } from './parse'
+import { estimateTokens, paperText, segments, type Segment } from './plan'
+import { readMessage, repairMessage, repairNotesMessage, studyPromptVersion, systemPrompt, translateMessage } from './prompts'
+
+/** The study session: Margin's canonical, append-only transcript. Threads fork from its end. */
+export type Session = {
+  version: 1
+  promptVersion: number
+  target: string
+  system: string
+  engine: EngineId
+  model: string
+  messages: Message[]
+  native?: NativeRef
+}
+type Plan = { segments: Segment[]; position: number; notes: StudyNotes | null; issues: Problem[] }
+type Stored = { target: string; items: Record<string, { h: string; t: string }> }
+
+export type StudyHost = {
+  blocks(id: string): Block[]
+  title(id: string): string
+  folder(id: string): string
+  exists(id: string): boolean
+  state(id: string): StudyState | undefined
+  setState(id: string, state: StudyState | undefined): void
+}
+
+const write = (file: string, data: string) => { writeFileSync(`${file}.tmp`, data, { mode: 0o600 }); renameSync(`${file}.tmp`, file) }
+const read = <T>(file: string): T | null => { try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as T : null } catch { return null } }
+const aborted = (error: unknown) => error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+/** Room left for the answer and later annotation threads, on top of the paper and its translation. */
+const windowLimit = 900_000
+
+export class Study {
+  private readonly queue: string[] = []
+  private running?: { id: string; controller: AbortController; reason?: 'pause' | 'shutdown' }
+  private readonly host: StudyHost
+  private readonly engines: Engines
+  private readonly settings: () => Settings['ai']
+  private readonly wait: typeof delay
+  constructor(host: StudyHost, engines: Engines, settings: () => Settings['ai'], wait = delay) {
+    this.host = host; this.engines = engines; this.settings = settings; this.wait = wait
+  }
+
+  private file(id: string, name: string) { return join(this.host.folder(id), name) }
+  session(id: string): Session | null { return read<Session>(this.file(id, 'session.json')) }
+  private plan(id: string): Plan | null { return read<Plan>(this.file(id, 'study.json')) }
+  notes(id: string): StudyNotes | null { return this.plan(id)?.notes ?? null }
+  /** Current translations for blocks whose source text is unchanged. */
+  translations(id: string): Translations {
+    const stored = read<Stored>(this.file(id, 'translation.json'))
+    if (!stored?.items) return {}
+    const current = new Map(units(this.host.blocks(id)).map((u) => [u.id, u.hash]))
+    return Object.fromEntries(Object.entries(stored.items).filter(([blockId, item]) => current.get(blockId) === item.h).map(([blockId, item]) => [blockId, item.t]))
+  }
+  busy(id: string) { return this.running?.id === id || this.queue.includes(id) }
+
+  start(id: string): void {
+    if (!this.host.exists(id) || this.busy(id)) return
+    const state = this.host.state(id)
+    if (state?.status === 'done') return
+    this.host.setState(id, { ...(state ?? { done: 0, total: 0 }), status: 'queued', detail: undefined })
+    this.queue.push(id)
+    void this.pump()
+  }
+  pause(id: string): void {
+    const at = this.queue.indexOf(id)
+    if (at >= 0) { this.queue.splice(at, 1); const state = this.host.state(id); this.host.setState(id, { ...(state ?? { done: 0, total: 0 }), status: 'paused' }) }
+    if (this.running?.id === id) { this.running.reason = 'pause'; this.running.controller.abort() }
+  }
+  /** Studies that were running or queued when the app quit continue in the same order. */
+  resumeAll(ids: string[]): void { for (const id of ids) this.start(id) }
+  stopAll(): void { this.queue.length = 0; if (this.running) { this.running.reason = 'shutdown'; this.running.controller.abort() } }
+  /** The text changed (re-parse): keep the old session for reference and require a new study. */
+  stale(id: string, revision: string): void {
+    this.pause(id)
+    for (const name of ['session.json', 'study.json']) {
+      const file = this.file(id, name)
+      if (existsSync(file)) renameSync(file, this.file(id, name.replace('.json', `.${revision}.json`)))
+    }
+    rmSync(this.file(id, 'translation.json'), { force: true })
+    if (this.host.state(id)) this.host.setState(id, { status: 'stale', done: 0, total: 0 })
+  }
+  forget(id: string): void { const at = this.queue.indexOf(id); if (at >= 0) this.queue.splice(at, 1); if (this.running?.id === id) { this.running.reason = 'pause'; this.running.controller.abort() } }
+
+  private async pump(): Promise<void> {
+    if (this.running) return
+    const id = this.queue.shift()
+    if (!id) return
+    const controller = new AbortController()
+    this.running = { id, controller }
+    try { await this.run(id, controller.signal) }
+    catch (error) {
+      const reason = this.running?.reason
+      if (this.host.exists(id)) {
+        const state = this.host.state(id) ?? { status: 'failed', done: 0, total: 0 }
+        if (reason === 'pause') this.host.setState(id, { ...state, status: 'paused', detail: undefined })
+        else if (reason !== 'shutdown') this.host.setState(id, { ...state, status: 'failed', detail: error instanceof Error ? error.message.slice(0, 300) : '学习失败。' })
+      }
+    } finally {
+      this.running = undefined
+      void this.pump()
+    }
+  }
+
+  private async run(id: string, signal: AbortSignal): Promise<void> {
+    const ai = this.settings()
+    const engineId = ai.engine
+    const engine = this.engines.get(engineId)
+    const options = await this.engines.options(engineId)
+    const blocks = this.host.blocks(id)
+    const sources = new Map(units(blocks).map((unit) => [unit.id, unit.source]))
+    let session = this.session(id)
+    let plan = this.plan(id)
+    if (!session || !plan) {
+      const paper = paperText(this.host.title(id), blocks)
+      if (estimateTokens(paper) * 2.2 > windowLimit) throw new EngineFatal('论文篇幅超出模型上下文窗口，暂不支持学习。')
+      session = { version: 1, promptVersion: studyPromptVersion, target: ai.target, system: systemPrompt(ai.target), engine: engineId, model: options.model, messages: [] }
+      plan = { segments: segments(blocks), position: 0, notes: null, issues: [] }
+    }
+    // Switching engine or model continues from the transcript; the new engine rebuilds its own session.
+    session.engine = engineId; session.model = options.model
+    const stored: Stored = read<Stored>(this.file(id, 'translation.json')) ?? { target: session.target, items: {} }
+    const hashes = new Map(units(blocks).map((unit) => [unit.id, unit.hash]))
+    const previous = this.host.state(id)
+    let state: StudyState = {
+      status: plan.notes || session.messages.length ? 'translating' : 'reading', done: plan.position, total: plan.segments.length,
+      engine: engineId, model: options.model, effort: options.effort, startedAt: previous?.startedAt ?? Date.now(), usage: previous?.usage, issues: plan.issues.length,
+    }
+    const publish = (patch: Partial<StudyState>) => { state = { ...state, ...patch }; if (this.host.exists(id)) this.host.setState(id, state) }
+    const save = () => {
+      if (!this.host.exists(id)) throw new DOMException('文章已删除。', 'AbortError')
+      write(this.file(id, 'session.json'), JSON.stringify(session))
+      write(this.file(id, 'study.json'), JSON.stringify(plan))
+      write(this.file(id, 'translation.json'), JSON.stringify(stored))
+    }
+    /** One appended exchange. A trailing unanswered user message (interrupted run) is replaced, not duplicated. */
+    const ask = async (user: string): Promise<TurnResult> => {
+      if (session!.messages.at(-1)?.role === 'user') session!.messages.pop()
+      for (let attempt = 0; ; attempt++) {
+        signal.throwIfAborted()
+        try {
+          const result = await engine.turn({ system: session!.system, history: session!.messages, user, native: session!.native, options, io: { signal, onText: () => {}, onReasoning: () => {} } })
+          // A turn that finished after a pause is discarded, so the transcript only holds what was saved.
+          signal.throwIfAborted()
+          session!.messages.push({ role: 'user', content: user }, { role: 'assistant', content: result.text })
+          session!.native = result.native ?? session!.native
+          publish({ usage: addUsage(state.usage, result.usage) })
+          return result
+        } catch (error) {
+          if (signal.aborted || aborted(error) || error instanceof EngineFatal || attempt >= 3) throw error
+          publish({ detail: `请求失败，${2 ** attempt} 秒后重试：${error instanceof Error ? error.message.slice(0, 120) : ''}` })
+          await this.wait(1000 * 2 ** attempt, undefined, { signal })
+          publish({ detail: undefined })
+        }
+      }
+    }
+    publish({})
+    // Files are only written after the read-through, so a missing plan file means it has not happened yet.
+    if (!plan.notes) {
+      publish({ status: 'reading', current: '通读全文' })
+      const headings = new Set(blocks.filter((b) => b.kind === 'heading').map((b) => b.id))
+      const ids = new Set(blocks.map((b) => b.id))
+      let result = await ask(readMessage(paperText(this.host.title(id), blocks)))
+      plan.notes = parseNotes(result.text, headings, ids)
+      if (!plan.notes) { result = await ask(repairNotesMessage); plan.notes = parseNotes(result.text, headings, ids) }
+      plan.notes ??= { thread: '', sections: [], glossary: [], symbols: [] }
+      save()
+    }
+    publish({ status: 'translating' })
+    for (let k = plan.position; k < plan.segments.length; k++) {
+      const segment = plan.segments[k]
+      publish({ current: segment.title, done: k })
+      const wanted = new Map(segment.ids.filter((blockId) => sources.has(blockId)).map((blockId) => [blockId, sources.get(blockId)!]))
+      let { ok, problems } = parseTranslation((await ask(translateMessage(k + 1, plan.segments.length, segment.title, [...wanted.keys()]))).text, wanted)
+      if (problems.length) {
+        const retry = new Map(problems.map((p) => [p.id, wanted.get(p.id)!]))
+        const fixed = parseTranslation((await ask(repairMessage(problems))).text, retry)
+        ok = new Map([...ok, ...fixed.ok]); problems = fixed.problems
+      }
+      for (const [blockId, text] of ok) stored.items[blockId] = { h: hashes.get(blockId)!, t: text }
+      plan.issues = [...plan.issues.filter((p) => !wanted.has(p.id)), ...problems]
+      plan.position = k + 1
+      save()
+      publish({ done: k + 1, issues: plan.issues.length })
+    }
+    publish({ status: 'done', current: undefined, detail: undefined, finishedAt: Date.now(), done: plan.segments.length })
+  }
+}

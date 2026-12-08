@@ -5,25 +5,24 @@ import { mac } from './api'
 const mod = mac ? '⌘' : 'Ctrl+'
 const command = `${mod}K`, prefs = `${mod},`, find = `${mod}F`
 const chapters = [
-  { id: 'start', title: '快速上手', text: `打开「设置 → 解析」，填写你自己的 MinerU API Key。点工具栏「导入 PDF」或「链接」。文件上传前会请你确认；链接应是公开的 HTTPS PDF 或网页。解析完成后，从左侧文库打开文章。已解析论文的阅读和笔记不需要网络。` },
-  { id: 'workspaces', title: '工作区与多个标签', text: '左侧「工作区」的 + 用来建项目：命名后，从文库搜索并勾选多篇论文。同一篇可以加入多个项目，不复制正文或笔记。右上 + 用来打开论文、打开已有对话或新建 Agent 对话。可拖动、关闭标签，用 Ctrl+Tab 切换；各工作区的标签及阅读位置会保留。' },
-  { id: 'reading', title: '阅读、标记与笔记', text: `左栏可切换目录、批注、文库和对话；用 ${find} 搜索当前文章。选中原文可加粗、划线、高亮或写笔记；点击段落旁的 + 也可以写。批注列表可点回原段。图组内点击图片可放大。写以 @agent 开头的笔记会请求模型讲解该段。` },
-  { id: 'agent', title: '用 Agent 理解论文', text: '在「设置 → 模型」选择 DeepSeek、TokenHub 或本机 Pi，填好 Key 后测试连接。也可以在「设置 → 数据」用「导出模板」得到一个 JSON 文件，填好后用「导入」一次配置全部 Key 和地址；配置文件中的 Key 是明文，导入后请删除该文件。对话顶部是本对话读的那篇论文，换模型、追问都不用重选；想换论文就新开一个对话。能放进上下文的论文会整篇发给模型；放不下的，模型会自己查目录、搜索、按编号找公式和图表、读原文。回答里会依次显示思考过程和每一步读了什么，点开可跳回原文或 PDF 页；正文中的小数字是出处。输入 @ 可引用具体段落或笔记，输入 / 可用提问模板。上下文窗口可在设置里选 256K 或 1M。' },
-  { id: 'research', title: '和 Margin 研究搭档一起读', text: '直接追问方法、公式、例子，或者问它对你项目有什么用。模型每轮最多调用 8 次只读工具，读过的内容会留在对话历史里，后续追问不必重复读。工具只能读本对话的论文和你的笔记，不能访问文件或网络；不发送原 PDF 图像，图只能依据题注和正文理解。从阅读器选中文字点「问 Agent」，会自动把这篇论文加入对话。' },
-  { id: 'translate', title: '翻译与 Markdown 导出', text: '在「设置 → 翻译」配置独立的 API Key、模型和目标语言。解析后可自动翻译，也可手动开始、暂停和继续。阅读顶栏切换原文、双语、对照或译文。导出 Markdown 会保留原文、图片、标记摘录和笔记，不包括单独的译文缓存。设置里也可导出全库笔记。' },
-  { id: 'privacy', title: '本地数据与联网范围', text: '在「设置 → 数据」打开数据目录，可找到论文、项目、笔记、对话及偏好。Key 由系统安全存储加密。导入时文件或链接发送给 MinerU；翻译发送正文片段；提问发送消息、引用与当前对话历史。Pi 在本机转发，使用云端模型时并不离线。不要导入无权上传的材料，也不要共享含 Key 的会话导出。' },
-  { id: 'help', title: '快捷键与故障排查', text: `用 ${command} 打开命令栏，${prefs} 打开设置。若解析失败，检查 MinerU Key 和链接是否公开，也可到「设置 → 网络」测试 MinerU 直连；对话失败，先点「模型 → 测试连接」。Pi 找不到时手动选择可信的可执行文件；Windows 上不能直接运行 .cmd 启动器，建议先用 DeepSeek。若是从源码运行，使用项目说明所列的 Node.js 版本；从安装包直接安装不需要 Node.js，除非另装 Pi。` },
+  { id: 'start', title: '快速上手', text: `打开「设置 → 解析」，填写你自己的 MinerU API Key；再到「设置 → AI 引擎」选一个引擎：本机 Codex、本机 Pi，或填写 DeepSeek、腾讯云 TokenHub 的 API Key。然后在文库点「导入 PDF」「链接」，或直接把 PDF 拖进窗口。上传前会请你确认；链接应是公开的 HTTPS PDF 或网页。` },
+  { id: 'study', title: 'AI 学习', text: '解析完成后，文章出现在文库的「AI 学习」区。点「AI 学习」，AI 先通读全文，写下全文主线、各节导读和术语表，再按章节从头到尾翻译。翻译时它看得到全文和自己的笔记，所以术语前后一致。一次学习一篇，其余排队；可以暂停，退出应用后下次会从中断的那一段继续。学完之前文章打不开。' },
+  { id: 'reading', title: '阅读与标记', text: `左栏切换目录和批注；用 ${find} 搜索当前文章。顶栏切换原文、双语、对照、译文，「导读」开关控制节标题下的 AI 导读。选中原文可加粗、划线、高亮。图组内点击图片可放大。` },
+  { id: 'threads', title: '批注与问 AI', text: '选中文字后点「批注」，或点段落左侧的 +，右侧批注栏会出现一张卡片。写下想法后点「仅保存」就是一条笔记；点「问 AI」（⌘↩）会在屏幕中间打开一个窗口显示 AI 的回答，回答里的小标签可以点回原文。批注栏里只显示你的提问；点「查看回答」「继续追问」、卡片右上角的展开按钮，或双击卡片，都能再打开这个窗口。提问对应的原文会高亮；针对整段的批注会给段落加框。AI 回答时记得它读过、翻过的整篇论文。每条批注是独立的讨论，互相看不到；在同一张卡片里追问会接着这条讨论。工具栏的「全文提问」用来问整篇论文的问题。思考程度在卡片里可以临时调整。' },
+  { id: 'engines', title: 'AI 引擎', text: '本机 Codex 使用你在终端里 codex login 的 ChatGPT 账号，本机 Pi 使用你 pi auth login 的账号，会计入对应的额度；Margin 在 Codex 中建的会话会出现在你的 Codex 历史里。DeepSeek、TokenHub 使用你填写的 Key。每个引擎都可以选模型和思考程度，默认最高。Margin 不给任何引擎工具；本机 Agent 一旦尝试调用工具，这一轮会被停止。也可以在「设置 → 数据」导出配置模板，填好后一次导入全部 Key；模板中的 Key 是明文，导入后请删除。' },
+  { id: 'export', title: '导出', text: '文章顶栏的下载按钮导出 Markdown，包含原文、译文、图片、标记摘录和批注。「设置 → 数据」可导出全库批注。' },
+  { id: 'privacy', title: '本地数据与联网范围', text: '在「设置 → 数据」打开数据目录，可找到论文、学习记录、译文、批注及偏好。Key 由系统安全存储加密。导入时文件或链接发送给 MinerU；AI 学习把整篇解析正文发给所选引擎的模型服务商；批注提问发送这篇论文的学习记录和你的批注。本机 Agent 在本机转发，模型在云端时并不离线。' },
+  { id: 'help', title: '快捷键与故障排查', text: `用 ${command} 打开命令栏，${prefs} 打开设置，⌘⇧M 显示或隐藏批注栏。解析失败时检查 MinerU Key 和链接是否公开，也可到「设置 → 网络」测试 MinerU 直连。AI 学习失败时到「设置 → AI 引擎」点「测试连接」；找不到本机 Agent 时点「重新检测」，或手动选择可信的可执行文件。学习中断后在文库点「从第 N 段继续」。` },
 ]
-
 export function Manual() {
   const [query, setQuery] = useState('')
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const shown = chapters.filter(({ title, text }) => terms.every((term) => `${title} ${text}`.toLowerCase().includes(term)))
   return <section className="guide-manual" aria-labelledby="manual-title">
-    <header><BookOpen size={22} /><div><h2 id="manual-title">用户手册</h2><p>从导入第一篇论文，到建立工作区、向 Agent 提问。无需联网查看。</p></div></header>
-    <label><Search size={15} /><input aria-label="搜索用户手册" placeholder="搜索手册，例如：查证、Pi、导出" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+    <header><BookOpen size={22} /><div><h2 id="manual-title">用户手册</h2><p>从导入第一篇论文，到 AI 学习、批注提问。无需联网查看。</p></div></header>
+    <label><Search size={15} /><input aria-label="搜索用户手册" placeholder="搜索手册，例如：学习、Codex、导出" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     <nav aria-label="手册目录">{shown.map(({ id, title }) => <button key={id} onClick={() => document.getElementById(`manual-${id}`)?.scrollIntoView({ block: 'start' })}>{title}</button>)}</nav>
-    {!shown.length && <p role="status">没有找到匹配的章节。试试「文库」或「模型」。</p>}
+    {!shown.length && <p role="status">没有找到匹配的章节。试试「学习」或「批注」。</p>}
     {shown.map(({ id, title, text }) => <section className="manual-chapter" key={id} id={`manual-${id}`}><h3>{title}</h3><p>{text}</p></section>)}
   </section>
 }
