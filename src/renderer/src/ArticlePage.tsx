@@ -134,7 +134,7 @@ export function ArticlePage({ article, settings, engines, sidebar, initialScroll
             </button>)) : <p className="empty">选中文字或点段落旁的 +，即可批注、问 AI</p>)}
         </div>
       </aside>}
-      <div className="stage">
+      <div className={`stage${marginOpen ? ' margin-open' : ''}`}>
         <div className="toolbar">
           <button className="icon" title={`左栏 (${displayCombo(settings.shortcuts.toggleSidebar)})`} onClick={onToggleSidebar}><PanelLeft size={15} /></button>
           <strong className="title">{article.title}</strong>

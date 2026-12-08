@@ -174,15 +174,17 @@ kbd { font: 11px var(--font-ui); color: var(--faint); border: 1px solid var(--li
 .toolbar .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14.5px var(--font-display); padding-left: 4px }
 .toolbar .segmented button { padding: 3px 10px; font-size: 12.5px }
 @media (max-width: 1100px) { .toolbar .tbtn { font-size: 0; gap: 0 } }
-/* Reading settings (theme, font, size, width) float on the right edge, beside the comment margin. */
+/* Reading settings (theme, font, size, width) float on the right edge; with the margin open they sit in the gap before it. */
 .stage .quickbar { right: 14px }
+.stage.margin-open .quickbar { right: calc(var(--margin-w) + 15px) }
 
 /* The article and its comment margin scroll together */
 .paper-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); padding: 30px 66px 40vh 64px }
-.paper-grid.with-margin { grid-template-columns: minmax(0, 1fr) 340px; column-gap: 36px; padding-right: 66px }
+.stage { --margin-w: 340px }
+.paper-grid.with-margin { grid-template-columns: minmax(0, 1fr) var(--margin-w); column-gap: 60px; padding-right: 8px }
 .paper-grid article { width: 100%; max-width: var(--page); justify-self: center; min-width: 0 }
 .paper-grid article.view-parallel { max-width: calc(var(--page) * 1.7) }
-@media (max-width: 1180px) { .paper-grid.with-margin { grid-template-columns: minmax(0, 1fr) 300px; padding-left: 40px } }
+@media (max-width: 1180px) { .stage { --margin-w: 300px } .paper-grid.with-margin { padding-left: 40px } }
 
 /* AI section guide under headings */
 .guide { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 4px; padding: 10px 14px; background: var(--card); border: 1px solid var(--card-edge); border-radius: 10px; font: 13.5px/1.65 var(--font-ui); color: var(--text-soft) }
@@ -194,12 +196,12 @@ kbd { font: 11px var(--font-ui); color: var(--faint); border: 1px solid var(--li
 ::highlight(thread) { background-color: var(--anchor) } ::highlight(thread-active) { background-color: var(--anchor-strong) }
 
 /* Comment margin (Word / Docs style) */
-.margin { position: relative; min-height: 100%; border-left: 1px solid var(--line-soft); padding-left: 14px }
+.margin { position: relative; min-height: 100%; border-left: 1px solid var(--line-soft); padding-left: 12px }
 .margin:empty::before { content: '选中文字或点段落旁的 +，批注会出现在这里'; position: sticky; top: 12px; display: block; color: var(--faint); font-size: 12px; line-height: 1.6 }
 .general-panel { position: absolute; top: 54px; right: 14px; z-index: 12; width: 380px; max-height: calc(100% - 70px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 40px var(--shadow) }
 .general-panel header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; border-bottom: 1px solid var(--line) } .general-panel header .meta { flex: 1 }
 .general-list { overflow: auto; display: grid; gap: 8px; padding: 10px }
-.slot { position: absolute; left: 14px; right: 0; transition: top .18s ease-out }
+.slot { position: absolute; left: 12px; right: 0; transition: top .18s ease-out }
 .thread { background: var(--note-bg); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; box-shadow: 0 1px 2px #0000000a; cursor: pointer; font-size: 13px }
 .thread.active { cursor: default; border-color: var(--accent-line); box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 14%, transparent), 0 0 0 1px var(--accent-line) }
 .thread { position: relative }
