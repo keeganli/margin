@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { ChevronRight, Copy, Pencil, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { ChevronRight, Copy, CornerDownLeft, Maximize2, Pencil, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import type { Block } from '../../shared/blocks'
 import { effortLabel, engineNames } from '../../shared/settings'
 import type { Anchor, Thread, ThreadMessage } from '../../shared/study'
 import { api, errorText } from './api'
-import { renderAnswer } from './render'
+import { renderAnswer, renderBlock, renderTranslation } from './render'
 import { placeCards } from '../../shared/margin-layout'
 
 export type Draft = { anchor: Anchor | null }
@@ -26,6 +26,8 @@ type Props = {
   effort: string
   onEffort: (effort: string) => void
   onError: (message: string) => void
+  /** Opens a thread in the centred reading window. */
+  onExpand: (threadId: string) => void
 }
 
 const clip = (text: string, n: number) => text.length > n ? `${text.slice(0, n)}…` : text
@@ -34,6 +36,20 @@ const time = (at: number) => {
   return d.toDateString() === now.toDateString() ? d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
 }
 const upsert = (thread: Thread) => (rows: Thread[]) => rows.some((row) => row.id === thread.id) ? rows.map((row) => row.id === thread.id ? thread : row) : [...rows, thread]
+
+/** Short names for block anchors in answers: the section number, else a clipped section title. */
+function useLabels(blocks: Block[]) {
+  const labels = useMemo(() => {
+    const map = new Map<string, string>()
+    let section = ''
+    for (const block of blocks) {
+      if (block.kind === 'heading') section = /^\s*([A-Z]?\d+(?:\.\d+)*)/.exec(block.text)?.[1] ?? clip(block.text, 12)
+      map.set(block.id, section || '原文')
+    }
+    return map
+  }, [blocks])
+  return useCallback((id: string) => labels.get(id), [labels])
+}
 
 function Composer({ placeholder, autoFocus, efforts, effort, onEffort, onSubmit, onCancel, canAsk = true }: {
   placeholder: string; autoFocus?: boolean; efforts: string[]; effort: string; onEffort: (value: string) => void
@@ -86,9 +102,11 @@ const Answer = memo(function Answer({ message, label, onJump }: { message: Threa
   )
 })
 
-function ThreadCard({ thread, active, label, efforts, effort, onEffort, onActivate, onJump, onThreads, articleId, onError, measure }: {
+function ThreadCard({ thread, active, label, efforts, effort, onEffort, onActivate, onJump, onThreads, articleId, onError, measure, onExpand }: {
   thread: Thread; active: boolean; label: (id: string) => string | undefined; efforts: string[]; effort: string; onEffort: (value: string) => void
   onActivate: () => void; onJump: (id: string) => void; onThreads: Props['onThreads']; articleId: string; onError: (message: string) => void; measure?: (el: HTMLElement | null) => void
+  /** Absent inside the popup itself. */
+  onExpand?: () => void
 }) {
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState('')
@@ -100,7 +118,9 @@ function ThreadCard({ thread, active, label, efforts, effort, onEffort, onActiva
   const first = thread.messages.find((m) => m.role === 'user')
   const lastAnswer = [...thread.messages].reverse().find((m) => m.role === 'assistant')
   return (
-    <div ref={measure} className={`thread${active ? ' active' : ''}${thread.uncertain ? ' uncertain' : ''}`} onClick={() => { if (!active) onActivate() }}>
+    <div ref={measure} className={`thread${active ? ' active' : ''}${thread.uncertain ? ' uncertain' : ''}`} onClick={() => { if (!active) onActivate() }}
+      onDoubleClick={(e) => { if (onExpand && !(e.target as HTMLElement).closest('textarea, button, .answer, .note-text')) onExpand() }}>
+      {onExpand && <button className="expand" title="在中间的窗口里查看（双击卡片也可以）" aria-label="展开查看" onClick={(e) => { e.stopPropagation(); onExpand() }}><Maximize2 size={12} /></button>}
       {thread.anchor?.quote && <div className="quote" onClick={(e) => { e.stopPropagation(); onJump(thread.anchor!.block) }}>{clip(thread.anchor.quote, 160)}</div>}
       {thread.uncertain && <p className="muted">重新解析后无法确认原文位置</p>}
       {!active ? <>
@@ -132,18 +152,9 @@ function ThreadCard({ thread, active, label, efforts, effort, onEffort, onActiva
   )
 }
 
-export function Margin({ articleId, threads, blocks, container, layoutKey, active, onActive, draft, onDraft, onThreads, onJump, efforts, effort, onEffort, onError }: Props) {
+export function Margin({ articleId, threads, blocks, container, layoutKey, active, onActive, draft, onDraft, onThreads, onJump, efforts, effort, onEffort, onError, onExpand }: Props) {
   const index = useMemo(() => new Map(blocks.map((block, i) => [block.id, i])), [blocks])
-  const labels = useMemo(() => {
-    const map = new Map<string, string>()
-    let section = ''
-    for (const block of blocks) {
-      if (block.kind === 'heading') section = /^\s*([A-Z]?\d+(?:\.\d+)*)/.exec(block.text)?.[1] ?? clip(block.text, 12)
-      map.set(block.id, section || '原文')
-    }
-    return map
-  }, [blocks])
-  const label = useCallback((id: string) => labels.get(id), [labels])
+  const label = useLabels(blocks)
   const anchored = useMemo(() => threads.filter((t) => t.anchor && index.has(t.anchor.block)).sort((a, b) => index.get(a.anchor!.block)! - index.get(b.anchor!.block)! || a.created - b.created), [threads, index])
   const lost = threads.filter((t) => t.anchor && !index.has(t.anchor.block))
   const items = useMemo(() => {
@@ -188,7 +199,7 @@ export function Margin({ articleId, threads, blocks, container, layoutKey, activ
         <div key={row.key} className="slot" style={{ top: tops[i] ?? 0 }} onClick={(e) => e.stopPropagation()}>
           {row.thread
             ? <ThreadCard thread={row.thread} active={active === row.key} label={label} efforts={efforts} effort={effort} onEffort={onEffort} measure={measure(row.key)}
-              onActivate={() => { onDraft(null); onActive(row.key) }} onJump={onJump} onThreads={onThreads} articleId={articleId} onError={onError} />
+              onActivate={() => { onDraft(null); onActive(row.key) }} onJump={onJump} onThreads={onThreads} articleId={articleId} onError={onError} onExpand={() => onExpand(row.key)} />
             : <div ref={measure('draft')} className="thread active draft">
               {draft?.anchor?.quote && <div className="quote">{clip(draft.anchor.quote, 160)}</div>}
               <Composer autoFocus placeholder="写下想法，或直接问 AI…" efforts={efforts} effort={effort} onEffort={onEffort}
@@ -199,22 +210,16 @@ export function Margin({ articleId, threads, blocks, container, layoutKey, activ
       {lost.length > 0 && <div className="margin-lost" onClick={(e) => e.stopPropagation()}>
         <h4>未能确认原文位置的批注</h4>
         {lost.map((thread) => <ThreadCard key={thread.id} thread={thread} active={active === thread.id} label={label} efforts={efforts} effort={effort} onEffort={onEffort}
-          onActivate={() => onActive(thread.id)} onJump={onJump} onThreads={onThreads} articleId={articleId} onError={onError} />)}
+          onActivate={() => onActive(thread.id)} onJump={onJump} onThreads={onThreads} articleId={articleId} onError={onError} onExpand={() => onExpand(thread.id)} />)}
       </div>}
     </div>
   )
 }
 
 /** Questions about the whole article, opened from the toolbar; they have no anchor in the text. */
-export function GeneralPanel({ articleId, threads, blocks, active, onActive, onThreads, onJump, efforts, effort, onEffort, onError, onClose }: Pick<Props, 'articleId' | 'threads' | 'blocks' | 'active' | 'onActive' | 'onThreads' | 'onJump' | 'efforts' | 'effort' | 'onEffort' | 'onError'> & { onClose: () => void }) {
+export function GeneralPanel({ articleId, threads, blocks, active, onActive, onThreads, onJump, efforts, effort, onEffort, onError, onExpand, onClose }: Pick<Props, 'articleId' | 'threads' | 'blocks' | 'active' | 'onActive' | 'onThreads' | 'onJump' | 'efforts' | 'effort' | 'onEffort' | 'onError' | 'onExpand'> & { onClose: () => void }) {
   const general = threads.filter((t) => !t.anchor)
-  const labels = useMemo(() => {
-    const map = new Map<string, string>()
-    let section = ''
-    for (const block of blocks) { if (block.kind === 'heading') section = /^\s*([A-Z]?\d+(?:\.\d+)*)/.exec(block.text)?.[1] ?? clip(block.text, 12); map.set(block.id, section || '原文') }
-    return map
-  }, [blocks])
-  const label = useCallback((id: string) => labels.get(id), [labels])
+  const label = useLabels(blocks)
   const create = async (text: string, ask: boolean) => {
     try { const thread = await api.createThread(articleId, null, text, ask); onThreads(upsert(thread)); onActive(thread.id); return true }
     catch (e) { onError(errorText(e)); return false }
@@ -224,9 +229,50 @@ export function GeneralPanel({ articleId, threads, blocks, active, onActive, onT
       <header><strong>关于全文</strong><span className="meta">{general.length ? `${general.length} 条` : '不针对某一段的问题'}</span><button className="icon" title="关闭" onClick={onClose}><X size={14} /></button></header>
       <div className="general-list">
         {general.map((thread) => <ThreadCard key={thread.id} thread={thread} active={active === thread.id} label={label} efforts={efforts} effort={effort} onEffort={onEffort}
-          onActivate={() => onActive(thread.id)} onJump={onJump} onThreads={onThreads} articleId={articleId} onError={onError} />)}
+          onActivate={() => onActive(thread.id)} onJump={onJump} onThreads={onThreads} articleId={articleId} onError={onError} onExpand={() => onExpand(thread.id)} />)}
         <div className="thread draft"><Composer autoFocus={!general.length} placeholder="关于整篇论文的问题，例如：这篇论文的核心贡献是什么？" efforts={efforts} effort={effort} onEffort={onEffort} onSubmit={create} /></div>
       </div>
     </div>
+  )
+}
+
+/**
+ * One thread in a centred window: the anchored paragraph and its translation for context, then the whole
+ * exchange at reading size. It stays live while an answer streams, because it renders from the same state.
+ */
+export function ThreadDialog({ thread, blocks, translations, articleId, efforts, effort, onEffort, onThreads, onJump, onError, onClose }: {
+  thread: Thread; blocks: Block[]; translations: Record<string, string>; articleId: string; efforts: string[]; effort: string
+  onEffort: (value: string) => void; onThreads: Props['onThreads']; onJump: (id: string) => void; onError: (message: string) => void; onClose: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const label = useLabels(blocks)
+  useEffect(() => { dialog.current?.showModal(); body.current?.focus() }, [])
+  const index = thread.anchor ? blocks.findIndex((b) => b.id === thread.anchor!.block) : -1
+  const block = index >= 0 ? blocks[index] : undefined
+  let section: string | undefined
+  for (let i = index; i >= 0; i--) if (blocks[i].kind === 'heading') { section = blocks[i].text; break }
+  const jump = (id: string) => { onClose(); setTimeout(() => onJump(id)) }
+  // Figures and tables show their caption only: the dialog is for reading the exchange, not the figure.
+  const sourceHtml = useMemo(() => !block ? '' : block.kind === 'figure' || block.kind === 'table' ? renderTranslation(block, block.caption ?? block.text) : renderBlock(block, articleId, {}), [block, articleId])
+  const transHtml = useMemo(() => block && translations[block.id] ? renderTranslation(block, translations[block.id]) : '', [block, translations])
+  return (
+    <dialog ref={dialog} className="thread-dialog" onClose={onClose} onClick={(e) => { if (e.target === dialog.current) onClose() }}>
+      <header>
+        <div className="where"><strong>{thread.anchor ? section ?? '批注' : '关于全文'}</strong>{block && <span className="meta">{label(block.id)}</span>}</div>
+        {block && <button className="tbtn" onClick={() => jump(block.id)}><CornerDownLeft size={13} />回到原文</button>}
+        <button className="icon" title="关闭 (Esc)" onClick={onClose}><X size={15} /></button>
+      </header>
+      <div className="dialog-body" ref={body} tabIndex={-1}>
+        {block && <section className="context">
+          {thread.anchor?.quote && <p className="context-quote"><mark>{clip(thread.anchor.quote, 400)}</mark></p>}
+          <div className="context-source" dangerouslySetInnerHTML={{ __html: sourceHtml }} />
+          {translations[block.id] && <div className="context-trans" dangerouslySetInnerHTML={{ __html: transHtml }} />}
+        </section>}
+        {thread.uncertain && <p className="muted">重新解析后无法确认原文位置</p>}
+        <ThreadCard thread={{ ...thread, anchor: thread.anchor ? { block: thread.anchor.block } : null }} active label={label} efforts={efforts} effort={effort} onEffort={onEffort}
+          onActivate={() => {}} onJump={jump} onThreads={onThreads} articleId={articleId} onError={onError} />
+      </div>
+    </dialog>
   )
 }

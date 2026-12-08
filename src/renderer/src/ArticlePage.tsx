@@ -6,7 +6,7 @@ import type { ReadingAnchor, ReadingPosition } from '../../shared/reading-positi
 import type { Settings, TranslationView } from '../../shared/settings'
 import type { EngineStatus, StudyNotes, Thread } from '../../shared/study'
 import { api, errorText } from './api'
-import { GeneralPanel, Margin, type Draft } from './Margin'
+import { GeneralPanel, Margin, ThreadDialog, type Draft } from './Margin'
 import { Reader, type ReaderHandle } from './Reader'
 import { QuickBar } from './QuickBar'
 import { StudySteps, studyEngine, studyPercent } from './StudySteps'
@@ -64,6 +64,7 @@ export function ArticlePage({ article, settings, engines, sidebar, initialScroll
   const [draft, setDraft] = useState<Draft | null>(null)
   const [current, setCurrent] = useState<string | null>(null)
   const [general, setGeneral] = useState(false)
+  const [expanded, setExpanded] = useState<string | null>(null)
   const reader = useRef<ReaderHandle>(null)
   const grid = useRef<HTMLDivElement>(null)
   const id = article.id
@@ -159,10 +160,12 @@ export function ArticlePage({ article, settings, engines, sidebar, initialScroll
             onChange={(update) => setContent((c) => c ? update(c) : c)} onError={onError}
             margin={<Margin articleId={id} threads={threads} blocks={blocks} container={grid} layoutKey={[settings.reading.view, translations, settings.reading.guidesCollapsed, settings.appearance]}
               active={active} onActive={activate} draft={draft} onDraft={setDraft} onThreads={setThreads} onJump={jump}
-              efforts={efforts} effort={chosenEffort} onEffort={setEffort} onError={onError} />} />
+              efforts={efforts} effort={chosenEffort} onEffort={setEffort} onError={onError} onExpand={(threadId) => { activate(threadId); setExpanded(threadId) }} />} />
         )}
         {general && content && <GeneralPanel articleId={id} threads={threads} blocks={blocks} active={active} onActive={activate} onThreads={setThreads} onJump={jump}
-          efforts={efforts} effort={chosenEffort} onEffort={setEffort} onError={onError} onClose={() => setGeneral(false)} />}
+          efforts={efforts} effort={chosenEffort} onEffort={setEffort} onError={onError} onExpand={(threadId) => { activate(threadId); setExpanded(threadId) }} onClose={() => setGeneral(false)} />}
+        {expanded && threads.find((t) => t.id === expanded) && <ThreadDialog thread={threads.find((t) => t.id === expanded)!} blocks={blocks} translations={translations} articleId={id}
+          efforts={efforts} effort={chosenEffort} onEffort={setEffort} onThreads={setThreads} onJump={jump} onError={onError} onClose={() => setExpanded(null)} />}
         {content && <QuickBar settings={settings} onChange={onSettings} dark={dark} />}
       </div>
     </div>
