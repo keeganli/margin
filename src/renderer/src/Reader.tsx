@@ -140,22 +140,39 @@ export const Reader = forwardRef<ReaderHandle, Props>(function Reader({ articleI
   }))
   useEffect(() => { setPending(null); setMenu(null); setFind(null) }, [articleId])
 
-  // Annotated text is shown with the CSS Custom Highlight API, so marks and selection offsets stay intact.
+  // The text each thread asks about: a highlight for a selection (CSS Custom Highlight API, so marks and
+  // selection offsets stay intact), a frame around the paragraph when the thread is about the whole block.
   useEffect(() => {
-    if (!highlights) return
     const root = scroller.current
-    const all: Range[] = [], current: Range[] = []
+    if (!root) return
+    const all: Range[] = [], current: Range[] = [], framed: HTMLElement[] = []
+    const find = (element: Element | null | undefined, quote: string) => {
+      const text = element?.textContent ?? ''
+      const at = quote ? text.indexOf(quote) : -1
+      return element && at >= 0 ? rangeIn(element, at, at + quote.length) : null
+    }
     for (const thread of threads) {
       const anchor = thread.anchor
-      if (!anchor || anchor.start === undefined || anchor.end === undefined || thread.uncertain) continue
-      const body = root?.querySelector(`[data-block="${CSS.escape(anchor.block)}"] .body`)
-      const range = body && rangeIn(body, anchor.start, anchor.end)
-      if (range) (thread.id === activeThread ? current : all).push(range)
+      if (!anchor || thread.uncertain) continue
+      const section = root.querySelector<HTMLElement>(`article [data-block="${CSS.escape(anchor.block)}"]`)
+      if (!section) continue
+      const body = section.querySelector('.body')
+      const quote = anchor.quote?.trim() ?? ''
+      const range = (anchor.start !== undefined && anchor.end !== undefined && body ? rangeIn(body, anchor.start, anchor.end) : null)
+        ?? find(body, quote) ?? find(section.querySelector('.trans'), quote)
+      const on = thread.id === activeThread
+      if (range) (on ? current : all).push(range)
+      else { section.classList.add('anchored'); if (on) section.classList.add('anchored-active'); framed.push(section) }
     }
-    highlights.delete('thread'); highlights.delete('thread-active')
-    if (all.length) highlights.set('thread', new Highlight(...all))
-    if (current.length) highlights.set('thread-active', new Highlight(...current))
-    return () => { highlights.delete('thread'); highlights.delete('thread-active') }
+    if (highlights) {
+      highlights.delete('thread'); highlights.delete('thread-active')
+      if (all.length) highlights.set('thread', new Highlight(...all))
+      if (current.length) highlights.set('thread-active', new Highlight(...current))
+    }
+    return () => {
+      highlights?.delete('thread'); highlights?.delete('thread-active')
+      for (const section of framed) section.classList.remove('anchored', 'anchored-active')
+    }
   }, [threads, activeThread, content, blocks, view, translations])
 
   // In-article search with the CSS Custom Highlight API.

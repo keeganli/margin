@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { ChevronRight, Copy, CornerDownLeft, Maximize2, Pencil, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { ChevronRight, Copy, CornerDownLeft, Maximize2, MessageSquareText, Pencil, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import type { Block } from '../../shared/blocks'
 import { effortLabel, engineNames } from '../../shared/settings'
 import type { Anchor, Thread, ThreadMessage } from '../../shared/study'
@@ -123,9 +123,31 @@ function ThreadCard({ thread, active, label, efforts, effort, onEffort, onActiva
       {onExpand && <button className="expand" title="在中间的窗口里查看（双击卡片也可以）" aria-label="展开查看" onClick={(e) => { e.stopPropagation(); onExpand() }}><Maximize2 size={12} /></button>}
       {thread.anchor?.quote && <div className="quote" onClick={(e) => { e.stopPropagation(); onJump(thread.anchor!.block) }}>{clip(thread.anchor.quote, 160)}</div>}
       {thread.uncertain && <p className="muted">重新解析后无法确认原文位置</p>}
-      {!active ? <>
-        {first && <p className="preview">{clip(first.text, 140)}</p>}
-        {lastAnswer && <p className="preview ai">{lastAnswer.state === 'streaming' ? '正在回答…' : lastAnswer.state === 'error' ? '回答失败' : clip(lastAnswer.text.replace(/\[b-[^\]]+\]/g, ''), 120)}</p>}
+      {onExpand ? <>
+        {/* On the reading page a card shows the questions only; the answer opens in the centred window. */}
+        {(active ? thread.messages.filter((m) => m.role === 'user') : first ? [first] : []).map((message) => (
+          <div className="question" key={message.id}>
+            {editing && !asked && message === first ? <textarea className="edit" autoFocus value={editText} onClick={(e) => e.stopPropagation()} onChange={(e) => setEditText(e.target.value)} onKeyDown={(e) => {
+              if (e.key === 'Escape') setEditing(false)
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && editText.trim()) { setEditing(false); call(api.editThread(articleId, thread.id, editText)) }
+            }} /> : <p className={active ? 'note-text' : 'thread-preview'}>{active ? message.text : clip(message.text, 140)}</p>}
+          </div>))}
+        {!active && thread.messages.filter((m) => m.role === 'user').length > 1 && <p className="muted">另有 {thread.messages.filter((m) => m.role === 'user').length - 1} 条追问</p>}
+        {lastAnswer && <button className={`answer-state ${lastAnswer.state ?? 'done'}`} onClick={(e) => { e.stopPropagation(); onExpand() }}>
+          <MessageSquareText size={12} />{lastAnswer.state === 'streaming' ? '正在回答…' : lastAnswer.state === 'error' ? '回答失败 · 查看' : lastAnswer.state === 'stopped' ? '已停止 · 查看' : 'AI 已回复 · 查看回答'}
+        </button>}
+        {active && <div className="thread-tools">
+          {streaming ? <button onClick={(e) => { e.stopPropagation(); call(api.stopThread(articleId, thread.id)) }}><Square size={12} />停止</button> : <>
+            {!asked && <button className="ask-inline" onClick={(e) => { e.stopPropagation(); call(api.askThread(articleId, thread.id, effort)); onExpand() }}>问 AI</button>}
+            {asked && <button onClick={(e) => { e.stopPropagation(); onExpand() }}>继续追问</button>}
+            {!asked && <button title="编辑" onClick={(e) => { e.stopPropagation(); setEditText(first?.text ?? ''); setEditing(true) }}><Pencil size={12} /></button>}
+          </>}
+          <span className="spacer" />
+          <button title="删除批注" onClick={(e) => { e.stopPropagation(); remove() }}><Trash2 size={12} /></button>
+        </div>}
+      </> : !active ? <>
+        {first && <p className="thread-preview">{clip(first.text, 140)}</p>}
+        {lastAnswer && <p className="thread-preview ai">{lastAnswer.state === 'streaming' ? '正在回答…' : lastAnswer.state === 'error' ? '回答失败' : clip(lastAnswer.text.replace(/\[b-[^\]]+\]/g, ''), 120)}</p>}
         {thread.messages.length > 2 && <p className="muted">共 {thread.messages.length} 条</p>}
       </> : <>
         {thread.messages.map((message) => message.role === 'user'
@@ -189,7 +211,7 @@ export function Margin({ articleId, threads, blocks, container, layoutKey, activ
   }, [container, layout, items])
   const measure = (key: string) => (el: HTMLElement | null) => { if (el) cards.current.set(key, el); else cards.current.delete(key) }
   const create = async (anchor: Anchor | null, text: string, ask: boolean) => {
-    try { const thread = await api.createThread(articleId, anchor, text, ask); onThreads(upsert(thread)); onDraft(null); onActive(thread.id); return true }
+    try { const thread = await api.createThread(articleId, anchor, text, ask); onThreads(upsert(thread)); onDraft(null); onActive(thread.id); if (ask) onExpand(thread.id); return true }
     catch (e) { onError(errorText(e)); return false }
   }
 
@@ -221,7 +243,7 @@ export function GeneralPanel({ articleId, threads, blocks, active, onActive, onT
   const general = threads.filter((t) => !t.anchor)
   const label = useLabels(blocks)
   const create = async (text: string, ask: boolean) => {
-    try { const thread = await api.createThread(articleId, null, text, ask); onThreads(upsert(thread)); onActive(thread.id); return true }
+    try { const thread = await api.createThread(articleId, null, text, ask); onThreads(upsert(thread)); onActive(thread.id); if (ask) onExpand(thread.id); return true }
     catch (e) { onError(errorText(e)); return false }
   }
   return (
