@@ -208,21 +208,23 @@ kbd { font: 11px var(--font-ui); color: var(--faint); border: 1px solid var(--li
 .thread:hover .expand, .thread.active .expand, .thread .expand:focus-visible { opacity: 1 } .thread .expand:hover { background: var(--hover); color: var(--text) }
 .thread .quote { padding-right: 18px }
 /* Centred window for reading one thread */
-.thread-dialog { width: min(780px, calc(100vw - 48px)); max-height: min(86vh, 900px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: 0 24px 80px var(--shadow); overflow: hidden }
+.thread-dialog { width: min(1120px, calc(100vw - 72px)); height: min(90vh, 1040px); max-width: none; max-height: none; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--reading); color: var(--text); box-shadow: 0 30px 100px var(--shadow), 0 0 0 1px #0000000a; overflow: hidden }
 .thread-dialog[open] { display: flex; flex-direction: column }
 .thread-dialog::backdrop { background: #0006; backdrop-filter: blur(2px) }
-.thread-dialog header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px 20px; border-bottom: 1px solid var(--line); flex: none }
+.thread-dialog header { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 10px 0 20px; background: var(--surface); border-bottom: 1px solid var(--line); flex: none }
 .thread-dialog header .where { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px } .thread-dialog header strong { font: 600 15px var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.dialog-body { overflow: auto; padding: 16px 20px 20px }
-.context { margin-bottom: 14px; padding: 12px 14px; border-left: 3px solid var(--anchor-strong); background: var(--card); border-radius: 0 10px 10px 0 }
+.dialog-body { flex: 1; overflow: auto; padding: 28px 40px 40px }
+.dialog-body > * { max-width: 880px; margin-left: auto; margin-right: auto }
+.context { margin-bottom: 26px; padding: 12px 14px; border-left: 3px solid var(--anchor-strong); background: var(--card); border-radius: 0 10px 10px 0 }
 .context-quote { margin: 0 0 8px; font: 14px/1.6 var(--font-body) } .context-quote mark { background: var(--anchor); color: inherit; border-radius: 2px; padding: 0 2px }
 .context-source { font: 14.5px/1.7 var(--font-body); color: var(--text-soft) } .context-source p, .context-trans p { margin: 0 } .context .katex-display { overflow-x: auto; overflow-y: hidden }
 .dialog-body:focus { outline: none }
 .context-trans { margin-top: 8px !important; font: 14px/1.75 var(--font-body); color: var(--trans) }
 .thread-dialog .thread { cursor: default; border: 0; box-shadow: none; background: transparent; padding: 0 }
 .thread-dialog .thread .expand { display: none }
-.thread-dialog .note-text, .thread-dialog .answer { font-size: 15px; line-height: 1.8 } .thread-dialog .who { font-size: 12.5px }
-.thread-dialog .msg { gap: 12px; margin-bottom: 16px } .thread-dialog .avatar { width: 26px; height: 26px; font-size: 12px }
+.thread-dialog .note-text, .thread-dialog .answer { font-size: 15.5px; line-height: 1.95 }
+.thread-dialog .answer p, .thread-dialog .answer ul, .thread-dialog .answer ol { margin: .75em 0 } .thread-dialog .answer li { margin: .3em 0 } .thread-dialog .who { font-size: 12.5px }
+.thread-dialog .msg { gap: 14px; margin-bottom: 24px } .thread-dialog .avatar { width: 26px; height: 26px; font-size: 12px }
 .thread-dialog .reasoning > div { max-height: 360px }
 .thread-dialog .composer textarea { font-size: 14px; min-height: 44px }
 .thread .quote { font: 12.5px/1.5 var(--font-display); color: var(--faint); border-left: 2px solid var(--anchor-strong); padding-left: 8px; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer }
