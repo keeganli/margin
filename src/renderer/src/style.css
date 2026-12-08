@@ -174,12 +174,12 @@ kbd { font: 11px var(--font-ui); color: var(--faint); border: 1px solid var(--li
 .toolbar .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14.5px var(--font-display); padding-left: 4px }
 .toolbar .segmented button { padding: 3px 10px; font-size: 12.5px }
 @media (max-width: 1100px) { .toolbar .tbtn { font-size: 0; gap: 0 } }
-.stage .quickbar { right: auto; left: 12px; top: auto; bottom: 14px; transform: none }
-.stage .quick-panel { right: auto; left: calc(100% + 8px); top: auto; bottom: 0; transform: none }
+/* Reading settings (theme, font, size, width) float on the right edge, beside the comment margin. */
+.stage .quickbar { right: 14px }
 
 /* The article and its comment margin scroll together */
-.paper-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); padding: 30px 48px 40vh 64px }
-.paper-grid.with-margin { grid-template-columns: minmax(0, 1fr) 340px; column-gap: 36px; padding-right: 20px }
+.paper-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); padding: 30px 66px 40vh 64px }
+.paper-grid.with-margin { grid-template-columns: minmax(0, 1fr) 340px; column-gap: 36px; padding-right: 66px }
 .paper-grid article { width: 100%; max-width: var(--page); justify-self: center; min-width: 0 }
 .paper-grid article.view-parallel { max-width: calc(var(--page) * 1.7) }
 @media (max-width: 1180px) { .paper-grid.with-margin { grid-template-columns: minmax(0, 1fr) 300px; padding-left: 40px } }
