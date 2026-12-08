@@ -1,5 +1,5 @@
 export const libraryWorkspace = 'library'
-export type WorkspaceTab = { kind: 'article' | 'chat'; id: string }
+export type WorkspaceTab = { kind: 'article'; id: string }
 export type TabBucket = { tabs: WorkspaceTab[]; active: string | null }
 export type WorkspaceLayout = { active: string; buckets: Record<string, TabBucket> }
 export const emptyBucket: TabBucket = { tabs: [], active: null }
@@ -10,7 +10,7 @@ const validScope = (value: unknown): value is string => typeof value === 'string
 const validTab = (value: unknown): value is WorkspaceTab => {
   if (!value || typeof value !== 'object') return false
   const row = value as WorkspaceTab
-  return typeof row.id === 'string' && (row.kind === 'article' ? /^[a-f0-9]{64}$/.test(row.id) : row.kind === 'chat' && uuid.test(row.id))
+  return typeof row.id === 'string' && row.kind === 'article' && /^[a-f0-9]{64}$/.test(row.id)
 }
 
 export function normalizeLayout(value: unknown): WorkspaceLayout {

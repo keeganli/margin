@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <strong>读论文、做批注，也能在原文旁提问。</strong><br />
+  <strong>让 AI 先把论文读一遍、译一遍，你在原文旁批注提问。</strong><br />
   一个本地优先的学术阅读工作区。
 </p>
 
@@ -22,25 +22,10 @@
 
 ## 在一个窗口里读懂论文
 
-<table>
-  <tr>
-    <td width="45%" valign="middle">
-      <h3>在段落旁留下想法</h3>
-      把 PDF 或公开网页变成可以连续阅读的文章。切换原文、双语或对照视图；在原文上划线，在段落旁记下疑问。下次从批注栏一点，就能回到那段文字。
-    </td>
-    <td width="55%" valign="middle"><a href="assets/readme/readme-notes.webp"><img src="assets/readme/readme-notes.webp" alt="在中英双语段落下直接写笔记" width="100%" /></a></td>
-  </tr>
-  <tr>
-    <td width="45%" valign="middle">
-      <h3>让 Agent 回到原文</h3>
-      在输入框下方选一篇论文，直接问公式、方法或实验结果。Agent 会自己查目录、搜索、读原文，每一步读了什么都会显示；回答里的小数字可点回原文或 PDF 页。可接入腾讯云 TokenHub、DeepSeek 或本机 Pi，在输入框下方切换模型和思考强度。
-    </td>
-    <td width="55%" valign="middle"><a href="assets/readme/readme-agent.webp"><img src="assets/readme/readme-agent.webp" alt="Margin 研究搭档读取原文并标注出处" width="100%" /></a></td>
-  </tr>
-</table>
-
-- **按项目组织阅读**：从文库选多篇论文加入项目，在不同论文与对话标签之间切换，重启后接着读。
-- **把笔记带走**：导出 Markdown、配图和笔记。已解析的论文和批注留在本机，可以离线查看。
+- **AI 学习**：导入后点「AI 学习」。AI 先通读全文，写下全文主线、各节导读和术语表，再按章节从头到尾翻译；翻译时看得到全文和自己的笔记，术语前后一致。学完才打开阅读。
+- **批注即提问**：选中文字或点段落旁的 +，在右侧批注栏写下想法，或直接问 AI。AI 记得它读过、翻过的整篇论文；回答里的出处可点回原文。批注卡片对齐原文，像 Word / Google Docs。
+- **AI 引擎随你选**：本机 Codex（ChatGPT 登录）、本机 Pi，或 DeepSeek、腾讯云 TokenHub API。每个引擎都能选模型和思考程度，默认最高。
+- **文库首页**：继续阅读、AI 学习进度和全部文献；把 PDF 拖进窗口即可导入。已解析的论文、译文和批注留在本机，可离线查看，也可导出 Markdown。
 
 <sub>截图示例论文：Vaswani et al., <a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a>。</sub>
 
@@ -51,14 +36,8 @@
 ### 首次配置
 
 1. **导入论文 · MinerU**：登录 [MinerU Token 管理](https://mineru.net/apiManage/token)，创建并复制 API Token。在 Margin 打开 **设置 → 解析**，粘贴到 **API Key** 并保存。之后就可以导入 PDF 或公开网页链接。MinerU 请求直连，不使用 Margin 的代理设置。新安装默认使用 **Pipeline + OCR** 解析 PDF；已有设置不会被覆盖。
-2. **双语阅读（可选）· 腾讯云 Hy-MT**：登录 [腾讯云 TokenHub 模型控制台](https://console.cloud.tencent.com/tokenhub/models/detail?modelId=hy-mt2-lite&regionId=1&from=all)，开通要用的翻译模型并创建 **TokenHub API Key**。在 Margin 打开 **设置 → 翻译**，填入 Key，保留 Base URL `https://tokenhub.tencentmaas.com/v1`，选择目标语言，再点 **测试翻译**。翻译请求直连，不使用 Margin 的代理设置。
-
-   Margin 默认翻译模型是 `hy-mt3-pro`。上面的腾讯云链接打开的是 `hy-mt2-lite` 页面；如果使用该模型，请把 **设置 → 翻译 → 模型** 改为控制台显示的 API 模型 ID。
-
-3. **Agent 问答（可选）**：打开 **设置 → 模型**，选择要配置的服务商，填好后点 **测试连接**。聊天输入框右下角可直接切换已配置模型。
-   - **腾讯云 TokenHub**：保存单独的聊天 API Key（不会读取翻译 Key）。Margin 会尝试拉取模型目录；也可手填模型 ID，默认 `hy4-flash`。支持时以流式显示回答。
-   - **DeepSeek（默认）**：在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key，粘贴到 Margin 并保存。保留默认 Base URL `https://api.deepseek.com`，选择 `deepseek-flash` 或 `deepseek-v4-pro`。
-   - **本机 Pi**：先在本机安装 Pi，再按设置页提示在终端使用 Margin 的独立授权目录登录模型提供商。用 `pi --list-models` 查看可用模型，在 **Pi 模型** 填写 `provider/model`。Pi 在本机转发；使用云端模型时，随请求发送的文章引用和对话历史仍会发给对应服务商。
+2. **AI 引擎**：打开 **设置 → AI 引擎**。本机 Codex、Pi 会自动检测，使用你在终端里登录的账号（`codex login`、`pi auth login`）；DeepSeek 在 [开放平台](https://platform.deepseek.com/api_keys) 创建 Key，TokenHub 在腾讯云控制台创建 Key。选好模型和思考程度后点 **测试连接**。
+3. **AI 学习**：在文库点「AI 学习」。一次学习一篇，其余排队；可以暂停，退出后下次从中断处继续。
 
 构建与校验：`npm ci && npm test && npm run dist`，产物在 `release/`。Windows 安装包需在 macOS 上交叉构建，或在 Windows 机器上运行 `npm run dist:win`。
 
