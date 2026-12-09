@@ -1,6 +1,6 @@
 import { deepseekEfforts, tokenHubBaseUrl, tokenHubModelPattern, tokenhubEfforts, type Settings } from '../../shared/settings'
 import type { EngineStatus, Usage } from '../../shared/study'
-import { EngineFatal, type Engine, type TurnInput, type TurnResult } from './types'
+import { EngineFatal, imageData, type Engine, type Message, type TurnInput, type TurnResult } from './types'
 
 type Fetch = typeof fetch
 let http: Fetch = (...args) => fetch(...args)
@@ -22,7 +22,8 @@ export type ChatEndpoint = {
   /** Extra body fields, e.g. thinking switches. */
   extra: Record<string, unknown>
 }
-type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
+type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string | Part[] }
 
 async function failure(response: Response, provider: string): Promise<Error> {
   let detail = ''
@@ -93,7 +94,14 @@ export async function streamChat(endpoint: ChatEndpoint, messages: ChatMessage[]
   return { text, reasoning, usage }
 }
 
-const messagesOf = (input: TurnInput): ChatMessage[] => [{ role: 'system', content: input.system }, ...input.history, { role: 'user', content: input.user }]
+/** Figures go with their user message as data URLs (DeepSeek vision format); models without vision get text only. */
+function chatMessage(message: Message, images: boolean): ChatMessage {
+  const files = images && message.role === 'user' ? (message.images ?? []).flatMap((path) => imageData(path) ?? []) : []
+  if (!files.length) return { role: message.role, content: message.content }
+  return { role: message.role, content: [{ type: 'text', text: message.content }, ...files.map((file): Part => ({ type: 'image_url', image_url: { url: `data:${file.mimeType};base64,${file.data}` } }))] }
+}
+const messagesOf = (input: TurnInput): ChatMessage[] => [{ role: 'system', content: input.system },
+  ...[...input.history, { role: 'user' as const, content: input.user, images: input.images }].map((m) => chatMessage(m, input.options.images === true))]
 
 /** DeepSeek's thinking switch and effort. `off` disables thinking. */
 export const deepseekExtra = (effort: string): Record<string, unknown> => effort === 'off'
@@ -109,7 +117,7 @@ export class DeepSeekEngine implements Engine {
     const configured = Boolean(this.key())
     return {
       id: this.id, available: configured, detail: configured ? `已配置 API Key · ${this.config().baseUrl}` : '未填写 API Key',
-      models: ['deepseek-flash', 'deepseek-v4-pro'].map((id) => ({ id, label: id, efforts: [...deepseekEfforts], isDefault: id === 'deepseek-flash' })),
+      models: ['deepseek-flash', 'deepseek-v4-pro'].map((id) => ({ id, label: id, efforts: [...deepseekEfforts], isDefault: id === 'deepseek-flash', images: id === 'deepseek-flash' })),
     }
   }
   turn(input: TurnInput): Promise<TurnResult> {

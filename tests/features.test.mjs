@@ -112,6 +112,24 @@ test('DeepSeek engine streams content and reasoning and sends the whole transcri
   await assert.rejects(engine.turn({ system: 'S', history: [], user: 'q', options: { model: 'deepseek-flash', effort: 'max' }, io: io() }), (e) => e instanceof EngineFatal && /HTTP 401.*API Key 无效/.test(e.message))
   await assert.rejects(new DeepSeekEngine(() => defaultSettings.ai.deepseek, () => '').turn({ system: 'S', history: [], user: 'q', options: { model: 'deepseek-flash', effort: 'max' }, io: io() }), /DeepSeek API Key/)
 })
+test('DeepSeek sends figures as data URLs only when the model reads images', async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const dir = mkdtempSync(join(tmpdir(), 'margin-img-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'f.png'); writeFileSync(file, 'PNGDATA')
+  let body
+  useFetch(async (_url, init) => { body = JSON.parse(init.body); return new Response(sse([{ choices: [{ delta: { content: 'ok' } }] }]), { status: 200 }) })
+  const engine = new DeepSeekEngine(() => defaultSettings.ai.deepseek, () => 'k')
+  const history = [{ role: 'user', content: 'paper', images: [file] }, { role: 'assistant', content: 'notes' }]
+  await engine.turn({ system: 'S', history, user: 'q', options: { model: 'deepseek-flash', effort: 'max', images: true }, io: io() })
+  assert.deepEqual(body.messages[1].content, [{ type: 'text', text: 'paper' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${Buffer.from('PNGDATA').toString('base64')}` } }])
+  assert.equal(body.messages[2].content, 'notes')
+  await engine.turn({ system: 'S', history, user: 'q', options: { model: 'deepseek-v4-pro', effort: 'max', images: false }, io: io() })
+  assert.equal(body.messages[1].content, 'paper')
+  assert.equal((await engine.status()).models.find((m) => m.id === 'deepseek-flash').images, true)
+})
+
 test('TokenHub sends thinking, and retries once without it when the model rejects the field', async () => {
   const bodies = []
   useFetch(async (_url, init) => {

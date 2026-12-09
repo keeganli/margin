@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import type { Settings } from '../../shared/settings'
 import type { EngineModel, EngineStatus, Usage } from '../../shared/study'
 import { childPath, findExecutable, versionOf } from './detect'
-import { EngineFatal, rebuildPrompt, usableNative, type Engine, type NativeRef, type TurnInput, type TurnResult } from './types'
+import { EngineFatal, rebuildImages, rebuildPrompt, usableNative, type Engine, type NativeRef, type TurnInput, type TurnResult } from './types'
 
 /**
  * Local Codex through `codex app-server` (JSON-RPC over stdio), signed in with the user's own ChatGPT account.
@@ -80,7 +80,7 @@ class AppServer {
   }
 }
 
-type ModelRow = { id?: string; model?: string; displayName?: string; isDefault?: boolean; hidden?: boolean; supportedReasoningEfforts?: { reasoningEffort?: string; effort?: string }[] }
+type ModelRow = { id?: string; model?: string; displayName?: string; isDefault?: boolean; hidden?: boolean; inputModalities?: string[]; supportedReasoningEfforts?: { reasoningEffort?: string; effort?: string }[] }
 type TokenUsage = { last?: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number } }
 
 export class CodexEngine implements Engine {
@@ -149,6 +149,7 @@ export class CodexEngine implements Engine {
         this.models = (list.data ?? []).filter((row) => !row.hidden && (row.id ?? row.model)).map((row) => ({
           id: (row.id ?? row.model)!, label: row.displayName || (row.id ?? row.model)!, isDefault: row.isDefault,
           efforts: (row.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort ?? e.effort ?? '').filter(Boolean),
+          images: (row.inputModalities ?? ['text', 'image']).includes('image'),
         }))
       }
       const plan = account.account.type === 'chatgpt' ? `ChatGPT ${account.account.planType ?? ''}`.trim() : 'API Key'
@@ -166,25 +167,26 @@ export class CodexEngine implements Engine {
       const policy = { cwd: this.workDir, sandbox: 'read-only', approvalPolicy: 'never' }
       const own = usableNative(input.native, 'codex', model) as Extract<NativeRef, { engine: 'codex' }> | undefined
       const parent = !own ? usableNative(input.parent, 'codex', model) as Extract<NativeRef, { engine: 'codex' }> | undefined : undefined
-      let threadId: string, text = input.user
+      let threadId: string, text = input.user, images = input.images ?? []
       if (own) {
         threadId = own.threadId
         if (!server.loaded.has(threadId)) await server.request('thread/resume', { threadId, ...policy, excludeTurns: true })
       } else if (parent) {
         const forked = await server.request<{ thread: { id: string } }>('thread/fork', { threadId: parent.threadId, ...(parent.lastTurnId ? { lastTurnId: parent.lastTurnId } : {}), ...policy, ephemeral: false, excludeTurns: true })
         threadId = forked.thread.id
-        text = rebuildPrompt(input.history.slice(input.parentLength ?? input.history.length), input.user)
+        const resent = input.history.slice(input.parentLength ?? input.history.length)
+        text = rebuildPrompt(resent, input.user); images = rebuildImages(resent, images)
       } else {
         const started = await server.request<{ thread: { id: string } }>('thread/start', { ...policy, ephemeral: false, serviceName: 'margin', baseInstructions: input.system, ...(model ? { model } : {}) })
         threadId = started.thread.id
-        text = rebuildPrompt(input.history, input.user)
+        text = rebuildPrompt(input.history, input.user); images = rebuildImages(input.history, images)
       }
       server.loaded.add(threadId)
-      return await this.run(server, threadId, text, model, effort, input.io)
+      return await this.run(server, threadId, text, input.options.images ? images : [], model, effort, input.io)
     } finally { this.release() }
   }
 
-  private run(server: AppServer, threadId: string, text: string, model: string, effort: string, io: TurnInput['io']): Promise<TurnResult> {
+  private run(server: AppServer, threadId: string, text: string, images: string[], model: string, effort: string, io: TurnInput['io']): Promise<TurnResult> {
     return new Promise<TurnResult>((resolve, reject) => {
       let turnId: string | undefined, deltas = '', reasoning = '', usage: Usage | undefined, failure: Error | undefined, settled = false
       const finals: string[] = []
@@ -225,7 +227,7 @@ export class CodexEngine implements Engine {
       })
       io.signal.addEventListener('abort', abort, { once: true })
       if (io.signal.aborted) { abort(); return }
-      server.request<{ turn?: { id?: string } }>('turn/start', { threadId, input: [{ type: 'text', text }], ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, 120_000)
+      server.request<{ turn?: { id?: string } }>('turn/start', { threadId, input: [{ type: 'text', text }, ...images.map((path) => ({ type: 'localImage', path }))], ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, 120_000)
         // Events can arrive before this reply: a tool call or a stop seen earlier is acted on now.
         .then((started) => { turnId = started.turn?.id; if (io.signal.aborted || failure) interrupt() })
         .catch((error: Error) => finish(error))

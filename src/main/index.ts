@@ -77,7 +77,7 @@ else {
     const engines = new Engines(() => store.get().ai, (service) => store.secret(service), dataPath)
     const study = new Study({
       blocks: (id) => articles.blocks(id), title: (id) => articles.title(id), folder: (id) => articles.folder(id), exists: (id) => articles.exists(id),
-      state: (id) => articles.study(id), setState: (id, state) => articles.setStudy(id, state),
+      figures: (id) => articles.figures(id), state: (id) => articles.study(id), setState: (id, state) => articles.setStudy(id, state),
     }, engines, () => store.get().ai)
     const emit = (event: ThreadEvent) => window?.webContents.send('thread:event', event)
     const threads = new Threads({

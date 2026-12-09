@@ -184,7 +184,7 @@ export class Threads {
       if (engineId === session.engine) options.model = session.model
       meta = { engine: engineId, model: options.model, effort: options.effort, ms: 0 }
       const result = await this.engines.get(engineId).turn({
-        system: session.system, history: [...session.messages, ...history], user: pending, native, parent: session.native, parentLength: session.messages.length, options,
+        system: session.system, history: [...this.study.transcript(id), ...history], user: pending, native, parent: session.native, parentLength: session.messages.length, options,
         io: {
           signal,
           onText: (delta) => { text += delta; this.emit({ type: 'delta', articleId: id, threadId, messageId: reply.id, text: delta }) },

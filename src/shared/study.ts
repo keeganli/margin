@@ -41,7 +41,8 @@ export type StudyNotes = {
   symbols: { symbol: string; meaning: string; block?: string }[]
 }
 
-export type EngineModel = { id: string; label: string; efforts: string[]; isDefault?: boolean }
+/** `images`: the model accepts image input, so the study can show it the paper's figures. */
+export type EngineModel = { id: string; label: string; efforts: string[]; isDefault?: boolean; images?: boolean }
 export type EngineStatus = {
   id: EngineId
   available: boolean

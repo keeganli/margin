@@ -99,7 +99,7 @@ function scriptedEngine(script = {}) {
   const engine = {
     id: 'deepseek',
     async turn(input) {
-      calls.push(structuredClone({ system: input.system, history: input.history, user: input.user, native: input.native, parent: input.parent, parentLength: input.parentLength }))
+      calls.push(structuredClone({ system: input.system, history: input.history, user: input.user, images: input.images, native: input.native, parent: input.parent, parentLength: input.parentLength }))
       input.io.signal.throwIfAborted()
       if (script.before) await script.before(calls.length, input)
       if (input.user.includes('<paper>')) {
@@ -122,9 +122,11 @@ function host(t, markdown = paper) {
   mkdirSync(join(root, id))
   const list = buildBlocks({ markdown })
   const states = new Map()
+  const figures = []
   return {
+    figures,
     id, root, blocks: list, states,
-    study: { blocks: () => list, title: () => 'A Paper', folder: () => join(root, id), exists: () => true, state: (key) => states.get(key), setState: (key, value) => states.set(key, value) },
+    study: { blocks: () => list, title: () => 'A Paper', folder: () => join(root, id), exists: () => true, figures: () => figures, state: (key) => states.get(key), setState: (key, value) => states.set(key, value) },
   }
 }
 const settings = () => defaultSettings.ai
@@ -153,6 +155,30 @@ test('a study reads once, translates every segment, and keeps one append-only tr
   assert.equal(state.done, plan.length)
   assert.equal(state.usage.input, 1000 + 2000 * plan.length)
   assert.equal(study.session(h.id).messages.length, 2 * calls.length)
+})
+
+test('a model that reads images gets the figures with the read-through, and keeps them in the transcript', async (t) => {
+  const h = host(t)
+  mkdirSync(join(h.root, h.id, 'images'))
+  writeFileSync(join(h.root, h.id, 'images', 'fig1.jpg'), 'jpg')
+  h.figures.push({ block: 'b-fig', caption: 'Figure 1: Overview.', path: join(h.root, h.id, 'images', 'fig1.jpg') })
+  const { engine, calls } = scriptedEngine()
+  const engines = { get: () => engine, options: async () => ({ model: 'm', effort: 'max', images: true }) }
+  const study = new Study(h.study, engines, settings, async () => {})
+  study.start(h.id)
+  await until(() => h.states.get(h.id)?.status === 'done')
+  assert.deepEqual(calls[0].images, [join(h.root, h.id, 'images', 'fig1.jpg')])
+  assert.match(calls[0].user, /第 1 张 → \[b-fig\] Figure 1: Overview\./)
+  assert.deepEqual(study.session(h.id).messages[0].images, ['fig1.jpg'], 'stored by file name')
+  assert.deepEqual(calls[1].history[0].images, [join(h.root, h.id, 'images', 'fig1.jpg')], 'later turns replay the figure')
+  assert.deepEqual(calls[1].images, [])
+  const h2 = host(t); h2.figures.push(h.figures[0])
+  const plain = scriptedEngine()
+  const second = new Study(h2.study, fakeEngines(plain.engine), settings, async () => {})
+  second.start(h2.id)
+  await until(() => h2.states.get(h2.id)?.status === 'done')
+  assert.deepEqual(plain.calls[0].images, [], 'text-only models get no figures')
+  assert.doesNotMatch(plain.calls[0].user, /另附论文中的/)
 })
 
 test('blocks that fail validation get one repair request; the rest are kept and recorded', async (t) => {

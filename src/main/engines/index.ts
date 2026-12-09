@@ -42,7 +42,7 @@ export class Engines {
     const model = status.models.find((row) => row.id === chosen.model) ?? status.models.find((row) => row.isDefault) ?? status.models[0]
     if (!model) throw new EngineFatal('这个引擎没有可用的模型。')
     const effort = [effortOverride, chosen.effort].find((value) => value && model.efforts.includes(value)) ?? model.efforts.at(-1) ?? ''
-    return { model: model.id, effort }
+    return { model: model.id, effort, images: model.images === true }
   }
   dispose(): void { this.codex.dispose() }
 }

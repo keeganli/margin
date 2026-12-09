@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { validPiModel, type Settings } from '../../shared/settings'
 import type { EngineModel, EngineStatus, Usage } from '../../shared/study'
 import { childPath, findExecutable, versionOf } from './detect'
-import { EngineFatal, rebuildPrompt, usableNative, type Engine, type NativeRef, type TurnInput, type TurnResult } from './types'
+import { EngineFatal, imageData, rebuildImages, rebuildPrompt, usableNative, type Engine, type NativeRef, type TurnInput, type TurnResult } from './types'
 
 /**
  * Local Pi in RPC mode, one short-lived process per turn, using the user's own Pi login (~/.pi/agent).
@@ -37,7 +37,7 @@ export class PiEngine implements Engine {
       child.on('close', () => {
         clearTimeout(timer)
         const rows = out.split('\n').slice(1).map((line) => line.trim().split(/\s+/)).filter((cols) => cols.length >= 2)
-        resolve(rows.map(([provider, model, , , thinking]) => ({ id: `${provider}/${model}`, label: `${provider}/${model}`, efforts: thinking === 'no' ? ['off'] : levels }))
+        resolve(rows.map(([provider, model, , , thinking, images]) => ({ id: `${provider}/${model}`, label: `${provider}/${model}`, efforts: thinking === 'no' ? ['off'] : levels, images: images === 'yes' }))
           .filter((row) => validPiModel(row.id)).slice(0, 300))
       })
     })
@@ -61,7 +61,9 @@ export class PiEngine implements Engine {
     const own = usableNative(input.native, 'pi', model) as Extract<NativeRef, { engine: 'pi' }> | undefined
     const parent = !own ? usableNative(input.parent, 'pi', model) as Extract<NativeRef, { engine: 'pi' }> | undefined : undefined
     const session = own ? ['--session', own.sessionFile] : parent ? ['--fork', parent.sessionFile] : []
-    const message = own ? input.user : parent ? rebuildPrompt(input.history.slice(input.parentLength ?? input.history.length), input.user) : rebuildPrompt(input.history, input.user)
+    const resent = own ? [] : parent ? input.history.slice(input.parentLength ?? input.history.length) : input.history
+    const message = own ? input.user : rebuildPrompt(resent, input.user)
+    const images = input.options.images ? rebuildImages(resent, input.images).flatMap((path) => { const file = imageData(path); return file ? [{ type: 'image', ...file }] : [] }) : []
     const [provider, id] = model.split('/')
     const args = ['--mode', 'rpc', ...safety, ...session, '--session-dir', this.sessionDir, '--provider', provider, '--model', id,
       ...(effort ? ['--thinking', effort] : []), '--system-prompt', input.system]
@@ -103,7 +105,7 @@ export class PiEngine implements Engine {
             if (!event.success || chosen?.provider !== provider || chosen?.id !== id) { finish(new EngineFatal(`Pi 未启用模型 ${model}。请检查授权（pi auth login）。`)); return }
             sessionFile = typeof event.data?.sessionFile === 'string' ? event.data.sessionFile : ''
             started = true
-            child.stdin.write(`${JSON.stringify({ id: 'prompt', type: 'prompt', message })}\n`)
+            child.stdin.write(`${JSON.stringify({ id: 'prompt', type: 'prompt', message, ...(images.length ? { images } : {}) })}\n`)
           } else if (event?.type === 'response' && event.id === 'prompt' && !event.success) {
             finish(new Error('Pi 未接受请求。请检查模型授权或 Pi 版本。'))
           } else if (started && event?.type === 'tool_execution_start') {

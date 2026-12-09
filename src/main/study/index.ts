@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Translations } from '../../shared/articles'
 import type { Block } from '../../shared/blocks'
@@ -30,12 +30,16 @@ export type StudyHost = {
   title(id: string): string
   folder(id: string): string
   exists(id: string): boolean
+  /** Figure images of the article (absolute paths), in reading order. */
+  figures(id: string): { block: string; caption: string; path: string }[]
   state(id: string): StudyState | undefined
   setState(id: string, state: StudyState | undefined): void
 }
 
 const write = (file: string, data: string) => { writeFileSync(`${file}.tmp`, data, { mode: 0o600 }); renameSync(`${file}.tmp`, file) }
 const read = <T>(file: string): T | null => { try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as T : null } catch { return null } }
+/** At most this many figures go with the read-through; each costs ~1K tokens and stays in every later request. */
+export const maxFigures = 24
 const aborted = (error: unknown) => error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
 /** Room left for the answer and later annotation threads, on top of the paper and its translation. */
 const windowLimit = 900_000
@@ -53,6 +57,12 @@ export class Study {
 
   private file(id: string, name: string) { return join(this.host.folder(id), name) }
   session(id: string): Session | null { return read<Session>(this.file(id, 'session.json')) }
+  /** The study transcript with figure names resolved to files, as engines take it. */
+  transcript(id: string): Message[] { return this.resolve(id, this.session(id)?.messages ?? []) }
+  private resolve(id: string, messages: Message[]): Message[] {
+    const dir = join(this.host.folder(id), 'images')
+    return messages.map((m) => m.images?.length ? { ...m, images: m.images.map((name) => join(dir, basename(name))) } : m)
+  }
   private plan(id: string): Plan | null { return read<Plan>(this.file(id, 'study.json')) }
   notes(id: string): StudyNotes | null { return this.plan(id)?.notes ?? null }
   /** Current translations for blocks whose source text is unchanged. */
@@ -159,15 +169,16 @@ export class Study {
       write(this.file(id, 'translation.json'), JSON.stringify(stored))
     }
     /** One appended exchange. A trailing unanswered user message (interrupted run) is replaced, not duplicated. */
-    const ask = async (user: string): Promise<TurnResult> => {
+    const ask = async (user: string, images: string[] = []): Promise<TurnResult> => {
       if (session!.messages.at(-1)?.role === 'user') session!.messages.pop()
       for (let attempt = 0; ; attempt++) {
         signal.throwIfAborted()
         try {
-          const result = await engine.turn({ system: session!.system, history: session!.messages, user, native: session!.native, options, io: { signal, onText: () => {}, onReasoning: () => {} } })
+          const result = await engine.turn({ system: session!.system, history: this.resolve(id, session!.messages), user, images, native: session!.native, options, io: { signal, onText: () => {}, onReasoning: () => {} } })
           // A turn that finished after a pause is discarded, so the transcript only holds what was saved.
           signal.throwIfAborted()
-          session!.messages.push({ role: 'user', content: user }, { role: 'assistant', content: result.text })
+          // Figures are stored by file name so the transcript survives a moved data folder.
+          session!.messages.push({ role: 'user', content: user, ...(images.length ? { images: images.map((path) => basename(path)) } : {}) }, { role: 'assistant', content: result.text })
           session!.native = result.native ?? session!.native
           publish({ usage: addUsage(state.usage, result.usage) })
           return result
@@ -185,7 +196,8 @@ export class Study {
       publish({ status: 'reading', current: '通读全文' })
       const headings = new Set(blocks.filter((b) => b.kind === 'heading').map((b) => b.id))
       const ids = new Set(blocks.map((b) => b.id))
-      let result = await ask(readMessage(paperText(this.host.title(id), blocks)))
+      const figures = options.images ? this.host.figures(id).slice(0, maxFigures) : []
+      let result = await ask(readMessage(paperText(this.host.title(id), blocks), figures), figures.map((f) => f.path))
       plan.notes = parseNotes(result.text, headings, ids)
       if (!plan.notes) { result = await ask(repairNotesMessage); plan.notes = parseNotes(result.text, headings, ids) }
       plan.notes ??= { thread: '', sections: [], glossary: [], symbols: [] }
