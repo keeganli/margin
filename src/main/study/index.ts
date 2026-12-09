@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Translations } from '../../shared/articles'
@@ -38,15 +39,30 @@ export type StudyHost = {
 
 const write = (file: string, data: string) => { writeFileSync(`${file}.tmp`, data, { mode: 0o600 }); renameSync(`${file}.tmp`, file) }
 const read = <T>(file: string): T | null => { try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as T : null } catch { return null } }
-/** At most this many figures go with the read-through; each costs ~1K tokens and stays in every later request. */
-export const maxFigures = 24
+/**
+ * Figure budget for the read-through. Each image costs ~1K tokens and stays in every later request, and
+ * inline images count toward request-size limits (DeepSeek: 48 MiB including base64), so oversized files are
+ * skipped and the total is capped. The model is told which figures were left out.
+ */
+export const figureBudget = { count: 80, fileBytes: 6 * 1024 * 1024, totalBytes: 24 * 1024 * 1024 }
+export function pickFigures<T extends { path: string }>(figures: T[], size: (path: string) => number = (path) => statSync(path).size) {
+  const kept: T[] = [], skipped: T[] = []
+  let total = 0
+  for (const figure of figures) {
+    let bytes = Infinity
+    try { bytes = size(figure.path) } catch { /* missing file */ }
+    if (bytes > figureBudget.fileBytes || total + bytes > figureBudget.totalBytes || kept.length >= figureBudget.count) { skipped.push(figure); continue }
+    kept.push(figure); total += bytes
+  }
+  return { kept, skipped }
+}
 const aborted = (error: unknown) => error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
 /** Room left for the answer and later annotation threads, on top of the paper and its translation. */
 const windowLimit = 900_000
 
 export class Study {
   private readonly queue: string[] = []
-  private running?: { id: string; controller: AbortController; reason?: 'pause' | 'shutdown' }
+  private running?: { id: string; controller: AbortController; reason?: 'pause' | 'shutdown' | 'restart' }
   private readonly host: StudyHost
   private readonly engines: Engines
   private readonly settings: () => Settings['ai']
@@ -102,16 +118,29 @@ export class Study {
     rmSync(this.file(id, 'translation.json'), { force: true })
     if (this.host.state(id)) this.host.setState(id, { status: 'stale', done: 0, total: 0 })
   }
-  /** Throws away the study (kept on disk as `*.reset-<time>.json`) and studies the article again. */
+  /**
+   * Throws away the study and studies the article again. The old files move into a fresh `reset-*` folder.
+   * A marker names that folder first, so a reset interrupted between moves is completed on the next run
+   * instead of resuming from a mix of old and new files. A running study is restarted once it has stopped.
+   */
   restart(id: string): void {
-    this.forget(id)
-    const stamp = Date.now().toString(36)
-    for (const name of ['session.json', 'study.json', 'translation.json']) {
-      const file = this.file(id, name)
-      if (existsSync(file)) renameSync(file, this.file(id, name.replace('.json', `.reset-${stamp}.json`)))
-    }
+    const at = this.queue.indexOf(id)
+    if (at >= 0) this.queue.splice(at, 1)
+    if (this.running?.id === id) { this.running.reason = 'restart'; this.running.controller.abort(); return }
+    this.reset(id)
     this.host.setState(id, { status: 'idle', done: 0, total: 0 })
     this.start(id)
+  }
+  private reset(id: string): void {
+    const marker = this.file(id, 'reset.json')
+    const target = read<{ dir: string }>(marker)?.dir ?? `reset-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
+    write(marker, JSON.stringify({ dir: target }))
+    mkdirSync(this.file(id, target), { recursive: true, mode: 0o700 })
+    for (const name of ['study.json', 'session.json', 'translation.json']) {
+      const file = this.file(id, name)
+      if (existsSync(file)) renameSync(file, join(this.file(id, target), name))
+    }
+    rmSync(marker, { force: true })
   }
   forget(id: string): void { const at = this.queue.indexOf(id); if (at >= 0) this.queue.splice(at, 1); if (this.running?.id === id) { this.running.reason = 'pause'; this.running.controller.abort() } }
 
@@ -120,22 +149,26 @@ export class Study {
     const id = this.queue.shift()
     if (!id) return
     const controller = new AbortController()
-    this.running = { id, controller }
+    const running: NonNullable<Study['running']> = { id, controller }
+    this.running = running
     try { await this.run(id, controller.signal) }
     catch (error) {
-      const reason = this.running?.reason
-      if (this.host.exists(id)) {
+      const reason = running.reason
+      if (this.host.exists(id) && reason !== 'restart') {
         const state = this.host.state(id) ?? { status: 'failed', done: 0, total: 0 }
         if (reason === 'pause') this.host.setState(id, { ...state, status: 'paused', detail: undefined })
         else if (reason !== 'shutdown') this.host.setState(id, { ...state, status: 'failed', detail: error instanceof Error ? error.message.slice(0, 300) : '学习失败。' })
       }
     } finally {
       this.running = undefined
-      void this.pump()
     }
+    // A restart asked for while this run was going happens now that it has stopped writing files.
+    if (running.reason === 'restart' && this.host.exists(id)) this.restart(id)
+    else void this.pump()
   }
 
   private async run(id: string, signal: AbortSignal): Promise<void> {
+    if (existsSync(this.file(id, 'reset.json'))) this.reset(id)
     const ai = this.settings()
     const engineId = ai.engine
     const engine = this.engines.get(engineId)
@@ -146,7 +179,9 @@ export class Study {
     let plan = this.plan(id)
     if (!session || !plan) {
       const paper = paperText(this.host.title(id), blocks)
-      if (estimateTokens(paper) * 2.2 > windowLimit) throw new EngineFatal('论文篇幅超出模型上下文窗口，暂不支持学习。')
+      // The transcript holds the paper, each block's source again in its translation request, the
+      // translations, the read-through notes and ~1K tokens per figure.
+      if (estimateTokens(paper) * 3.4 + (options.images ? this.host.figures(id).length * 1100 : 0) > windowLimit) throw new EngineFatal('论文篇幅超出模型上下文窗口，暂不支持学习。')
       session = { version: 1, promptVersion: studyPromptVersion, target: ai.target, system: systemPrompt(ai.target), engine: engineId, model: options.model, messages: [] }
       plan = { segments: segments(blocks), position: 0, notes: null, issues: [] }
     }
@@ -196,8 +231,8 @@ export class Study {
       publish({ status: 'reading', current: '通读全文' })
       const headings = new Set(blocks.filter((b) => b.kind === 'heading').map((b) => b.id))
       const ids = new Set(blocks.map((b) => b.id))
-      const figures = options.images ? this.host.figures(id).slice(0, maxFigures) : []
-      let result = await ask(readMessage(paperText(this.host.title(id), blocks), figures), figures.map((f) => f.path))
+      const { kept: figures, skipped } = options.images ? pickFigures(this.host.figures(id)) : { kept: [], skipped: [] }
+      let result = await ask(readMessage(paperText(this.host.title(id), blocks), figures, skipped), figures.map((f) => f.path))
       plan.notes = parseNotes(result.text, headings, ids)
       if (!plan.notes) { result = await ask(repairNotesMessage); plan.notes = parseNotes(result.text, headings, ids) }
       plan.notes ??= { thread: '', sections: [], glossary: [], symbols: [] }

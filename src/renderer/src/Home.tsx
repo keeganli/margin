@@ -76,7 +76,8 @@ export function Home({ articles, cards, progress, settings, secrets, engines, on
     const fresh = done.filter((a) => !progress[a.id]).sort((a, b) => (b.study?.finishedAt ?? 0) - (a.study?.finishedAt ?? 0))
     return [...read, ...fresh].slice(0, 2)
   }, [articles, progress])
-  const learning = articles.filter((a) => !readable(a)).filter(match).sort((a, b) => order(a) - order(b) || b.created - a.created)
+  // A top-up keeps an article readable, but its progress and pause control still belong here.
+  const learning = articles.filter((a) => !readable(a) || studying(a)).filter(match).sort((a, b) => order(a) - order(b) || b.created - a.created)
   const counts = { all: articles.length, ready: articles.filter(readable).length, studying: articles.filter(studying).length, waiting: articles.filter((a) => !readable(a) && !studying(a)).length }
   const listed = articles.filter(match).filter((a) => filter === 'all' || (filter === 'ready' ? readable(a) : filter === 'studying' ? studying(a) : !readable(a) && !studying(a)))
   const submitUrl = async () => { if (url?.value.trim() && await onImportUrl(url.value.trim(), url.format)) setUrl(null) }

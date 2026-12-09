@@ -35,11 +35,13 @@ export class Engines {
   all(refresh = false): Promise<EngineStatus[]> { return Promise.all((['codex', 'pi', 'deepseek', 'tokenhub'] as const).map((id) => this.status(id, refresh))) }
 
   /** The model and effort a turn on `id` uses: the user's choice when the engine offers it, else its default model and highest effort. */
-  async options(id: EngineId, effortOverride?: string): Promise<TurnOptions> {
+  /** `modelOverride` pins the model (a thread must use the study's model to fork its session); images follow that model. */
+  async options(id: EngineId, effortOverride?: string, modelOverride?: string): Promise<TurnOptions> {
     const status = await this.status(id)
     if (!status.available) throw new EngineFatal(`${status.detail}。请在设置 → AI 引擎中检查。`)
     const chosen = this.settings()[id]
-    const model = status.models.find((row) => row.id === chosen.model) ?? status.models.find((row) => row.isDefault) ?? status.models[0]
+    const pinned = modelOverride ? status.models.find((row) => row.id === modelOverride) ?? { id: modelOverride, label: modelOverride, efforts: [] } : undefined
+    const model = pinned ?? status.models.find((row) => row.id === chosen.model) ?? status.models.find((row) => row.isDefault) ?? status.models[0]
     if (!model) throw new EngineFatal('这个引擎没有可用的模型。')
     const effort = [effortOverride, chosen.effort].find((value) => value && model.efforts.includes(value)) ?? model.efforts.at(-1) ?? ''
     return { model: model.id, effort, images: model.images === true }

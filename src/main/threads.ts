@@ -145,6 +145,8 @@ export class Threads {
     this.requireStudy(id)
     this.busy(id, threadId)
     const session = this.study.session(id)
+    // Snapshot the transcript now: a restart during the answer must not leave the thread without the paper.
+    const transcript = this.study.transcript(id)
     if (!session) throw new Error('找不到这篇文章的学习记录，请重新 AI 学习。')
     const threads = this.load(id)
     const thread = threads.find((row) => row.id === threadId)
@@ -159,11 +161,11 @@ export class Threads {
     const controller = new AbortController()
     const key = `${id}:${threadId}`
     this.running.set(key, controller)
-    void this.answer(id, threadId, reply, session, history, pending, thread.native, effort, controller.signal).finally(() => this.running.delete(key))
+    void this.answer(id, threadId, reply, session, transcript, history, pending, thread.native, effort, controller.signal).finally(() => this.running.delete(key))
     return publicThread(started)
   }
 
-  private async answer(id: string, threadId: string, reply: ThreadMessage, session: NonNullable<ReturnType<Study['session']>>, history: Message[], pending: string,
+  private async answer(id: string, threadId: string, reply: ThreadMessage, session: NonNullable<ReturnType<Study['session']>>, transcript: Message[], history: Message[], pending: string,
     native: NativeRef | undefined, effort: string | undefined, signal: AbortSignal): Promise<void> {
     const began = Date.now()
     let text = '', reasoning = '', meta: ThreadMessage['meta']
@@ -179,12 +181,12 @@ export class Threads {
     }
     try {
       const engineId = this.settings().engine
-      const options = await this.engines.options(engineId, effort)
-      // Keep the study's model on the study's engine, so the thread can fork the study session.
-      if (engineId === session.engine) options.model = session.model
+      // Keep the study's model on the study's engine, so the thread can fork the study session; image
+      // support then follows that model too.
+      const options = await this.engines.options(engineId, effort, engineId === session.engine ? session.model : undefined)
       meta = { engine: engineId, model: options.model, effort: options.effort, ms: 0 }
       const result = await this.engines.get(engineId).turn({
-        system: session.system, history: [...this.study.transcript(id), ...history], user: pending, native, parent: session.native, parentLength: session.messages.length, options,
+        system: session.system, history: [...transcript, ...history], user: pending, native, parent: session.native, parentLength: session.messages.length, options,
         io: {
           signal,
           onText: (delta) => { text += delta; this.emit({ type: 'delta', articleId: id, threadId, messageId: reply.id, text: delta }) },
@@ -200,6 +202,12 @@ export class Threads {
       // A failed or stopped turn may have left a partial exchange in the engine's copy: fork again next time.
       finish(stopped ? { state: 'stopped' } : { state: 'error', error: error instanceof EngineFatal || error instanceof Error ? error.message.slice(0, 400) : '回答失败。' }, null)
     }
+  }
+
+  /** The study was redone: keep every message but drop engine sessions, so threads fork the new study. */
+  forgetSessions(id: string): void {
+    const threads = this.load(id)
+    if (threads.some((thread) => thread.native)) this.save(id, threads.map(({ native: _native, ...thread }) => thread))
   }
 
   /** After a re-parse: move anchors whose block is certainly the same, flag the rest. */

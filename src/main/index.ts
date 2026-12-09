@@ -180,7 +180,7 @@ else {
     handle('study:restart', async (id: string) => {
       readyArticle(id)
       if (!await confirm(`重新 AI 学习「${articles.title(id)}」？`, '会从通读开始重新学习和翻译，学完前不能打开这篇文章。批注会保留；旧的学习记录留在数据目录中。', '重新学习')) return false
-      study.restart(id); return true
+      threads.forgetSessions(id); study.restart(id); return true
     })
 
     // Threads

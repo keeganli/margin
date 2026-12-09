@@ -149,7 +149,8 @@ export class CodexEngine implements Engine {
         this.models = (list.data ?? []).filter((row) => !row.hidden && (row.id ?? row.model)).map((row) => ({
           id: (row.id ?? row.model)!, label: row.displayName || (row.id ?? row.model)!, isDefault: row.isDefault,
           efforts: (row.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort ?? e.effort ?? '').filter(Boolean),
-          images: (row.inputModalities ?? ['text', 'image']).includes('image'),
+          // Only an explicit modality list turns figures on; a row without one is treated as text-only.
+          images: Array.isArray(row.inputModalities) && row.inputModalities.includes('image'),
         }))
       }
       const plan = account.account.type === 'chatgpt' ? `ChatGPT ${account.account.planType ?? ''}`.trim() : 'API Key'

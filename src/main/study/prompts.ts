@@ -26,9 +26,9 @@ sections 覆盖每个一、二级标题，id 必须原样取自原文的锚点�
 用户会在某段原文旁写批注提问。先回答他此刻真正想弄懂的事；问为什么，就和最容易混淆的做法比较；抽象机制难懂时，用一个小到能走完的例子演示关键一步，自拟的数字要说明是举例。追问是同一场讨论，沿用刚才的符号和例子；先前的解释与原文冲突时，直接改正。可以用常识和推理帮助理解，但不要把你的解释说成作者的结论。引用论文的具体说法、数字、公式或实验结果时，在句末附上原文锚点，如 [b-3f2a]，原样照抄，可以连写；只用实际出现过的锚点。用${target}回答，篇幅与问题相称，不要套固定标题。`
 }
 
-export const readMessage = (paper: string, figures: { block: string; caption: string }[] = []) =>
+export const readMessage = (paper: string, figures: { block: string; caption: string }[] = [], skipped: { block: string }[] = []) =>
   `下面是这篇论文的全文。每块前的 [b-xxxx] 是它的锚点。\n\n<paper>\n${paper}\n</paper>\n\n${figures.length
-    ? `另附论文中的 ${figures.length} 张图，按顺序对应：\n${figures.map((f, i) => `第 ${i + 1} 张 → [${f.block}] ${f.caption}`).join('\n')}\n读图时对照正文；后面回答批注时也可以依据这些图。\n\n` : ''}请通读全文，按约定只输出通读结果的 JSON 代码块。`
+    ? `另附论文中的 ${figures.length} 张图，按顺序对应：\n${figures.map((f, i) => `第 ${i + 1} 张 → [${f.block}] ${f.caption}`).join('\n')}\n读图时对照正文；后面回答批注时也可以依据这些图。${skipped.length ? `另有 ${skipped.length} 张图因文件过大或数量超限没有附上（${[...new Set(skipped.map((f) => `[${f.block}]`))].join('、')}），这些图只能依据题注。` : ''}\n\n` : ''}请通读全文，按约定只输出通读结果的 JSON 代码块。`
 
 /** Each block's source goes with its anchor, so the model cannot drift onto an equation it saw in the paper. */
 export const translateMessage = (index: number, total: number, title: string, blocks: [string, string][]) =>

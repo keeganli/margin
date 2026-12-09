@@ -11,7 +11,7 @@ import { strongMarks } from '../src/shared/emphasis.ts'
 import { EngineFatal } from '../src/main/engines/types.ts'
 import { parseNotes, parseTranslation } from '../src/main/study/parse.ts'
 import { paperText, segments, segmentTarget } from '../src/main/study/plan.ts'
-import { Study } from '../src/main/study/index.ts'
+import { pickFigures, Study } from '../src/main/study/index.ts'
 import { exchanges, fromLegacy, Threads } from '../src/main/threads.ts'
 
 const para = (n, words = 40) => Array.from({ length: words }, (_, i) => `word${n}x${i}`).join(' ') + '.'
@@ -65,6 +65,10 @@ test('formula checks ignore prose the parser wrapped in $…$, and catch answers
   assert.match(shifted.problems[0].reason, /只有公式/)
   assert.match(shifted.problems[1].reason, /原文没有的公式/)
   assert.equal(parseTranslation('<<b-p>>\n[公式缺失？]', new Map([['b-p', wanted.get('b-p')]])).problems.length, 1)
+  const short = new Map([['b-s', 'Results on $\\mathbf{X}$ data.']])
+  assert.equal(parseTranslation('<<b-s>>\n$\\mathbf{X}$', short).problems.length, 1, 'a short block cannot be answered by its formula alone')
+  assert.equal(parseTranslation('<<b-s>>\n[译文缺失]', short).problems.length, 1, 'nor by a placeholder')
+  assert.equal(parseTranslation('<<b-h>>\n策略', new Map([['b-h', 'Strategy']])).ok.get('b-h'), '策略', 'a short real translation is kept')
   assert.equal(parseTranslation('<<b-n>>\n*通讯作者：A。', new Map([['b-n', '\\*Corresponding author: A.']])).ok.get('b-n'), '\\*通讯作者：A。')
 })
 
@@ -73,6 +77,9 @@ test('bold next to Chinese punctuation renders as bold, code and unpaired stars 
   assert.equal(strongMarks('(i) **结构位置**：通过深度'), '(i) <strong>结构位置</strong>：通过深度')
   assert.equal(strongMarks('标记“*”表示显著 and `a**b**c`'), '标记“*”表示显著 and `a**b**c`')
   assert.equal(strongMarks('**跨\n行**'), '**跨\n行**')
+  assert.equal(strongMarks('``a **b** c`` 和 **粗**'), '``a **b** c`` 和 <strong>粗</strong>', 'multi-backtick spans are code')
+  assert.equal(strongMarks('~~~\nx **y** z\n~~~\n**粗**'), '~~~\nx **y** z\n~~~\n<strong>粗</strong>', 'tilde fences are code')
+  assert.equal(strongMarks('````\n**a**\n```\n**b**'), '````\n**a**\n```\n**b**', 'an unclosed fence runs to the end')
 })
 
 test('read-through notes accept fenced or bare JSON and drop unknown section ids', () => {
@@ -179,6 +186,36 @@ test('a model that reads images gets the figures with the read-through, and keep
   await until(() => h2.states.get(h2.id)?.status === 'done')
   assert.deepEqual(plain.calls[0].images, [], 'text-only models get no figures')
   assert.doesNotMatch(plain.calls[0].user, /另附论文中的/)
+})
+
+test('figures are picked within a per-file and total byte budget; the rest are reported', () => {
+  const sizes = { a: 1e6, big: 7e6, b: 2e6, c: 22e6, d: 1e6 }
+  const { kept, skipped } = pickFigures(Object.keys(sizes).map((path) => ({ path })), (path) => sizes[path])
+  assert.deepEqual(kept.map((f) => f.path), ['a', 'b', 'd'])
+  assert.deepEqual(skipped.map((f) => f.path), ['big', 'c'])
+  const many = pickFigures(Array.from({ length: 30 }, (_, i) => ({ path: String(i) })), () => 1000)
+  assert.equal(many.kept.length, 30, 'more than 24 small figures are all attached')
+})
+
+test('restarting a running study waits for it to stop, archives it in one folder, and studies again', async (t) => {
+  const h = host(t)
+  let study, restarted = false
+  const { engine, calls } = scriptedEngine({ before: (n) => { if (n === 3 && !restarted) { restarted = true; study.restart(h.id) } } })
+  study = new Study(h.study, fakeEngines(engine), settings, async () => {})
+  study.start(h.id)
+  await until(() => restarted && h.states.get(h.id)?.status === 'done')
+  assert.equal(calls.filter((c) => c.user.includes('<paper>')).length, 2, 'the paper was read again after the restart')
+  const { readdirSync } = await import('node:fs')
+  const archives = readdirSync(join(h.root, h.id)).filter((name) => name.startsWith('reset-'))
+  assert.equal(archives.length, 1)
+  assert.ok(readdirSync(join(h.root, h.id, archives[0])).includes('session.json'))
+  assert.ok(!existsSync(join(h.root, h.id, 'reset.json')))
+  // An interrupted reset (marker left behind) is completed before the next run instead of mixing files.
+  writeFileSync(join(h.root, h.id, 'reset.json'), JSON.stringify({ dir: 'reset-interrupted' }))
+  h.states.set(h.id, { status: 'idle', done: 0, total: 0 })
+  study.start(h.id)
+  await until(() => h.states.get(h.id)?.status === 'done')
+  assert.ok(existsSync(join(h.root, h.id, 'reset-interrupted', 'study.json')))
 })
 
 test('blocks that fail validation get one repair request; the rest are kept and recorded', async (t) => {
@@ -334,6 +371,12 @@ test('a thread forks from the end of the study and never changes the study trans
   assert.equal(calls.at(-1).history.length, session.messages.length)
   assert.match(calls.at(-1).user, /关于全文/)
   assert.throws(() => threads.edit(h.id, other.id, 'x'), /不能修改/)
+  const file = join(h.root, h.id, 'threads.json')
+  const withNative = JSON.parse(readFileSync(file, 'utf8')); withNative.threads[0].native = { engine: 'codex', model: 'm', threadId: 'old' }
+  writeFileSync(file, JSON.stringify(withNative))
+  threads.forgetSessions(h.id)
+  const after = JSON.parse(readFileSync(file, 'utf8')).threads
+  assert.ok(after.every((row) => !row.native) && after[0].messages.length === withNative.threads[0].messages.length, 'a restudy drops engine sessions but keeps messages')
   const stored = JSON.parse(readFileSync(join(h.root, h.id, 'threads.json'), 'utf8'))
   assert.ok(stored.threads.every((row) => !('native' in row) || row.native === undefined), 'stateless engines keep no native session')
 })

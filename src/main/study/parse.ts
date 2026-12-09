@@ -50,8 +50,11 @@ export function parseTranslation(answer: string, sources: ReadonlyMap<string, st
     // The model dropped the backslash of an escaped leading "\*" (footnote marks): restore it.
     if (/^\\\*/.test(source) && /^\*(?!\*)/.test(body)) body = `\\${body}`
     // A shifted answer carries the neighbouring equation or a placeholder instead of this block's prose.
-    const prose = source.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g, '').trim().length
-    if (prose > 40 && body.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g, '').trim().length < prose * 0.12) { problems.push({ id, reason: '译文只有公式或过短，可能对错了块' }); continue }
+    const strip = (text: string) => text.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/g, '').trim()
+    const prose = strip(source), rest = strip(body)
+    const hasProse = /\p{L}{2}/u.test(prose)
+    if (hasProse && (!/\p{L}/u.test(rest) || /^[[(（【][^\]\n]{0,20}(?:缺失|未译|未翻译|missing|omitted|untranslated)[^\]\n]{0,20}[\])）】]$/i.test(rest)
+      || (prose.length > 40 && rest.length < prose.length * 0.12))) { problems.push({ id, reason: '译文只有公式、占位符或过短，可能对错了块' }); continue }
     const foreign = extraMath(source, body)
     if (foreign.length) { problems.push({ id, reason: `出现了原文没有的公式 $${foreign[0]}$，可能对错了块` }); continue }
     const lost = missingMath(source, body)
