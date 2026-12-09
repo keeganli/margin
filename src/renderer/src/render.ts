@@ -3,6 +3,7 @@ import katex from 'katex'
 import { marked } from 'marked'
 import type { Mark } from '../../shared/articles'
 import type { Block } from '../../shared/blocks'
+import { strongMarks } from '../../shared/emphasis'
 
 const mathPattern = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^\s$](?:[^$\n]*?[^\s$])?)\$|\\\((.+?)\\\)/g
 
@@ -16,8 +17,8 @@ function withMath(source: string, render: (md: string) => string): string {
   return render(masked).replace(/MARGINMATH(\d+)END/g, (_all, i: string) => math[Number(i)] ?? '')
 }
 export const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-const markdown = (md: string, breaks = false) => withMath(md, (s) => marked.parse(s, { async: false, gfm: true, breaks }))
-const inline = (md: string) => withMath(md, (s) => marked.parseInline(s, { async: false, gfm: true }))
+const markdown = (md: string, breaks = false) => withMath(md, (s) => marked.parse(strongMarks(s), { async: false, gfm: true, breaks }))
+const inline = (md: string) => withMath(md, (s) => marked.parseInline(strongMarks(s), { async: false, gfm: true }))
 /** Bold the "Figure 3" / "Table 2" prefix of a caption. */
 const caption = (text: string) => {
   const match = /^((?:Figure|Fig\.?|Table|Tab\.?|图|表)\s*[A-Z]?\d+[.:：]?)\s*/i.exec(text)

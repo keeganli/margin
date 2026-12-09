@@ -49,6 +49,7 @@ export interface MarginAPI {
   studyNotes(id: string): Promise<StudyNotes | null>
   startStudy(id: string): Promise<void>
   pauseStudy(id: string): Promise<void>
+  restartStudy(id: string): Promise<boolean>
   threads(id: string): Promise<Thread[]>
   createThread(id: string, anchor: Anchor | null, text: string, ask: boolean): Promise<Thread>
   reply(id: string, threadId: string, text: string, ask: boolean, effort?: string): Promise<Thread>

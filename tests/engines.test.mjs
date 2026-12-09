@@ -37,7 +37,7 @@ process.stdin.on('data', (chunk) => {
     if (m.method === 'initialize') reply({})
     else if (m.method === 'config/read') reply({ config: { mcp_servers: { 'my-server': { enabled: !process.argv.includes('mcp_servers.my-server.enabled=false') } } } })
     else if (m.method === 'account/read') reply({ account: { type: 'chatgpt', planType: 'plus' }, requiresOpenaiAuth: true })
-    else if (m.method === 'model/list') reply({ data: [{ id: 'm1', displayName: 'M1', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] }] })
+    else if (m.method === 'model/list') reply({ data: [{ id: 'm1', displayName: 'M1', isDefault: true, inputModalities: ['text', 'image'], supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] }, { id: 'm2', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }] })
     else if (m.method === 'thread/start') reply({ thread: { id: 't-new' } })
     else if (m.method === 'thread/fork') reply({ thread: { id: 't-fork' } })
     else if (m.method === 'thread/resume') reply({ thread: { id: p.threadId } })
@@ -65,7 +65,7 @@ test('Codex engine: status, start with Margin instructions, fork from the study,
   const status = await engine.status(true)
   assert.equal(status.available, true, status.detail)
   assert.match(status.detail, /codex-cli 0.172.0 · ChatGPT plus/)
-  assert.deepEqual(status.models, [{ id: 'm1', label: 'M1', isDefault: true, efforts: ['low', 'high'] }])
+  assert.deepEqual(status.models, [{ id: 'm1', label: 'M1', isDefault: true, efforts: ['low', 'high'], images: true }, { id: 'm2', label: 'm2', isDefault: undefined, efforts: ['low'], images: false }], 'no modality list means no images')
   const launches = lines(codexLog).filter((row) => row.argv?.[0] === 'app-server')
   assert.equal(launches.length, 2, 'relaunched once to switch off user MCP servers')
   for (const flag of ['project_doc_max_bytes=0', 'features.plugins=false', 'features.apps=false']) assert.ok(launches[0].argv.includes(flag), flag)
@@ -73,7 +73,7 @@ test('Codex engine: status, start with Margin instructions, fork from the study,
 
   const options = { model: 'm1', effort: 'high' }
   const history = [{ role: 'user', content: 'paper' }, { role: 'assistant', content: 'notes' }]
-  const first = await engine.turn({ system: 'MARGIN SYSTEM', history, user: 'q1', options, io: io() })
+  const first = await engine.turn({ system: 'MARGIN SYSTEM', history, user: 'q1', images: ['/figs/a.jpg'], options: { ...options, images: true }, io: io() })
   assert.equal(first.text, 'Hi there')
   assert.equal(first.reasoning, 'hmm')
   assert.deepEqual(first.usage, { input: 14000, output: 9, cached: 13000 })
@@ -85,6 +85,7 @@ test('Codex engine: status, start with Margin instructions, fork from the study,
   const firstTurn = lines(codexLog).filter((row) => row.method === 'turn/start')[0].params
   assert.equal(firstTurn.input[0].text, rebuildPrompt(history, 'q1'), 'a new thread is rebuilt from the transcript')
   assert.equal(firstTurn.effort, 'high')
+  assert.deepEqual(firstTurn.input[1], { type: 'localImage', path: '/figs/a.jpg' }, 'figures go as local images')
 
   const forked = await engine.turn({ system: 'MARGIN SYSTEM', history: [...history, { role: 'user', content: 'old q' }, { role: 'assistant', content: 'old a' }], user: 'q2', parent: first.native, parentLength: 2, options, io: io() })
   const fork = lines(codexLog).find((row) => row.method === 'thread/fork').params

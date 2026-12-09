@@ -12,6 +12,17 @@ type ReleaseNote = {
 /** Bundled, offline history. An undated entry is shown only for that installed version. */
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    version: '0.4.1', publishedOn: '2026-12-09', channel: '试装版',
+    features: [
+      'AI 能看图了：通读时把论文里的图（含各个子图）一起发给支持看图的模型（本机 Codex、本机 Pi、deepseek-flash），之后批注问图表时 AI 依据的是图本身。不支持看图的模型照常只用文字。',
+      '补译与重新学习：有段落没译出来时，阅读页顶栏和文库菜单会出现「补译」，只重译这些块，期间照常阅读；也可以「重新 AI 学习」。',
+    ],
+    fixes: [
+      '修复部分段落没有翻译：翻译请求附上每块原文，AI 不再把段落间的公式当成要译的段落；被解析器误包成公式的普通文字不再导致译文被拒；全文译完后还会补译一轮。',
+      '修复 **问题定义。** 这类加粗在中文标点后显示成星号。',
+    ],
+  },
+  {
     version: '0.4.0', publishedOn: '2026-12-08', channel: '试装版',
     features: [
       'AI 学习：导入后不再自动翻译。点「AI 学习」，AI 先通读全文、写下各节导读和术语表，再按章节从头到尾翻译，译文前后一致。一次学习一篇，可暂停，退出后从中断处继续。',

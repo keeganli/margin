@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Translations } from '../../shared/articles'
 import type { Block } from '../../shared/blocks'
@@ -9,7 +10,7 @@ import { units } from '../../shared/translate'
 import { EngineFatal, type Engines, type Message, type NativeRef, type TurnResult } from '../engines'
 import { parseNotes, parseTranslation, type Problem } from './parse'
 import { estimateTokens, paperText, segments, type Segment } from './plan'
-import { readMessage, repairMessage, repairNotesMessage, studyPromptVersion, systemPrompt, translateMessage } from './prompts'
+import { fillMessage, readMessage, repairMessage, repairNotesMessage, studyPromptVersion, systemPrompt, translateMessage } from './prompts'
 
 /** The study session: Margin's canonical, append-only transcript. Threads fork from its end. */
 export type Session = {
@@ -30,19 +31,38 @@ export type StudyHost = {
   title(id: string): string
   folder(id: string): string
   exists(id: string): boolean
+  /** Figure images of the article (absolute paths), in reading order. */
+  figures(id: string): { block: string; caption: string; path: string }[]
   state(id: string): StudyState | undefined
   setState(id: string, state: StudyState | undefined): void
 }
 
 const write = (file: string, data: string) => { writeFileSync(`${file}.tmp`, data, { mode: 0o600 }); renameSync(`${file}.tmp`, file) }
 const read = <T>(file: string): T | null => { try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as T : null } catch { return null } }
+/**
+ * Figure budget for the read-through. Each image costs ~1K tokens and stays in every later request, and
+ * inline images count toward request-size limits (DeepSeek: 48 MiB including base64), so oversized files are
+ * skipped and the total is capped. The model is told which figures were left out.
+ */
+export const figureBudget = { count: 80, fileBytes: 6 * 1024 * 1024, totalBytes: 24 * 1024 * 1024 }
+export function pickFigures<T extends { path: string }>(figures: T[], size: (path: string) => number = (path) => statSync(path).size) {
+  const kept: T[] = [], skipped: T[] = []
+  let total = 0
+  for (const figure of figures) {
+    let bytes = Infinity
+    try { bytes = size(figure.path) } catch { /* missing file */ }
+    if (bytes > figureBudget.fileBytes || total + bytes > figureBudget.totalBytes || kept.length >= figureBudget.count) { skipped.push(figure); continue }
+    kept.push(figure); total += bytes
+  }
+  return { kept, skipped }
+}
 const aborted = (error: unknown) => error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
 /** Room left for the answer and later annotation threads, on top of the paper and its translation. */
 const windowLimit = 900_000
 
 export class Study {
   private readonly queue: string[] = []
-  private running?: { id: string; controller: AbortController; reason?: 'pause' | 'shutdown' }
+  private running?: { id: string; controller: AbortController; reason?: 'pause' | 'shutdown' | 'restart' }
   private readonly host: StudyHost
   private readonly engines: Engines
   private readonly settings: () => Settings['ai']
@@ -53,6 +73,12 @@ export class Study {
 
   private file(id: string, name: string) { return join(this.host.folder(id), name) }
   session(id: string): Session | null { return read<Session>(this.file(id, 'session.json')) }
+  /** The study transcript with figure names resolved to files, as engines take it. */
+  transcript(id: string): Message[] { return this.resolve(id, this.session(id)?.messages ?? []) }
+  private resolve(id: string, messages: Message[]): Message[] {
+    const dir = join(this.host.folder(id), 'images')
+    return messages.map((m) => m.images?.length ? { ...m, images: m.images.map((name) => join(dir, basename(name))) } : m)
+  }
   private plan(id: string): Plan | null { return read<Plan>(this.file(id, 'study.json')) }
   notes(id: string): StudyNotes | null { return this.plan(id)?.notes ?? null }
   /** Current translations for blocks whose source text is unchanged. */
@@ -67,8 +93,10 @@ export class Study {
   start(id: string): void {
     if (!this.host.exists(id) || this.busy(id)) return
     const state = this.host.state(id)
-    if (state?.status === 'done') return
+    // A finished study can still be topped up when some blocks never got a usable translation.
+    if (state?.status === 'done' && !state.issues) return
     this.host.setState(id, { ...(state ?? { done: 0, total: 0 }), status: 'queued', detail: undefined })
+    // Old sessions were written with an earlier prompt; topping them up still works on the same transcript.
     this.queue.push(id)
     void this.pump()
   }
@@ -90,6 +118,30 @@ export class Study {
     rmSync(this.file(id, 'translation.json'), { force: true })
     if (this.host.state(id)) this.host.setState(id, { status: 'stale', done: 0, total: 0 })
   }
+  /**
+   * Throws away the study and studies the article again. The old files move into a fresh `reset-*` folder.
+   * A marker names that folder first, so a reset interrupted between moves is completed on the next run
+   * instead of resuming from a mix of old and new files. A running study is restarted once it has stopped.
+   */
+  restart(id: string): void {
+    const at = this.queue.indexOf(id)
+    if (at >= 0) this.queue.splice(at, 1)
+    if (this.running?.id === id) { this.running.reason = 'restart'; this.running.controller.abort(); return }
+    this.reset(id)
+    this.host.setState(id, { status: 'idle', done: 0, total: 0 })
+    this.start(id)
+  }
+  private reset(id: string): void {
+    const marker = this.file(id, 'reset.json')
+    const target = read<{ dir: string }>(marker)?.dir ?? `reset-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
+    write(marker, JSON.stringify({ dir: target }))
+    mkdirSync(this.file(id, target), { recursive: true, mode: 0o700 })
+    for (const name of ['study.json', 'session.json', 'translation.json']) {
+      const file = this.file(id, name)
+      if (existsSync(file)) renameSync(file, join(this.file(id, target), name))
+    }
+    rmSync(marker, { force: true })
+  }
   forget(id: string): void { const at = this.queue.indexOf(id); if (at >= 0) this.queue.splice(at, 1); if (this.running?.id === id) { this.running.reason = 'pause'; this.running.controller.abort() } }
 
   private async pump(): Promise<void> {
@@ -97,22 +149,26 @@ export class Study {
     const id = this.queue.shift()
     if (!id) return
     const controller = new AbortController()
-    this.running = { id, controller }
+    const running: NonNullable<Study['running']> = { id, controller }
+    this.running = running
     try { await this.run(id, controller.signal) }
     catch (error) {
-      const reason = this.running?.reason
-      if (this.host.exists(id)) {
+      const reason = running.reason
+      if (this.host.exists(id) && reason !== 'restart') {
         const state = this.host.state(id) ?? { status: 'failed', done: 0, total: 0 }
         if (reason === 'pause') this.host.setState(id, { ...state, status: 'paused', detail: undefined })
         else if (reason !== 'shutdown') this.host.setState(id, { ...state, status: 'failed', detail: error instanceof Error ? error.message.slice(0, 300) : '学习失败。' })
       }
     } finally {
       this.running = undefined
-      void this.pump()
     }
+    // A restart asked for while this run was going happens now that it has stopped writing files.
+    if (running.reason === 'restart' && this.host.exists(id)) this.restart(id)
+    else void this.pump()
   }
 
   private async run(id: string, signal: AbortSignal): Promise<void> {
+    if (existsSync(this.file(id, 'reset.json'))) this.reset(id)
     const ai = this.settings()
     const engineId = ai.engine
     const engine = this.engines.get(engineId)
@@ -123,7 +179,9 @@ export class Study {
     let plan = this.plan(id)
     if (!session || !plan) {
       const paper = paperText(this.host.title(id), blocks)
-      if (estimateTokens(paper) * 2.2 > windowLimit) throw new EngineFatal('论文篇幅超出模型上下文窗口，暂不支持学习。')
+      // The transcript holds the paper, each block's source again in its translation request, the
+      // translations, the read-through notes and ~1K tokens per figure.
+      if (estimateTokens(paper) * 3.4 + (options.images ? this.host.figures(id).length * 1100 : 0) > windowLimit) throw new EngineFatal('论文篇幅超出模型上下文窗口，暂不支持学习。')
       session = { version: 1, promptVersion: studyPromptVersion, target: ai.target, system: systemPrompt(ai.target), engine: engineId, model: options.model, messages: [] }
       plan = { segments: segments(blocks), position: 0, notes: null, issues: [] }
     }
@@ -135,6 +193,8 @@ export class Study {
     let state: StudyState = {
       status: plan.notes || session.messages.length ? 'translating' : 'reading', done: plan.position, total: plan.segments.length,
       engine: engineId, model: options.model, effort: options.effort, startedAt: previous?.startedAt ?? Date.now(), usage: previous?.usage, issues: plan.issues.length,
+      // A top-up of a finished study keeps it readable.
+      ...(previous?.finishedAt ? { finishedAt: previous.finishedAt } : {}),
     }
     const publish = (patch: Partial<StudyState>) => { state = { ...state, ...patch }; if (this.host.exists(id)) this.host.setState(id, state) }
     const save = () => {
@@ -144,15 +204,16 @@ export class Study {
       write(this.file(id, 'translation.json'), JSON.stringify(stored))
     }
     /** One appended exchange. A trailing unanswered user message (interrupted run) is replaced, not duplicated. */
-    const ask = async (user: string): Promise<TurnResult> => {
+    const ask = async (user: string, images: string[] = []): Promise<TurnResult> => {
       if (session!.messages.at(-1)?.role === 'user') session!.messages.pop()
       for (let attempt = 0; ; attempt++) {
         signal.throwIfAborted()
         try {
-          const result = await engine.turn({ system: session!.system, history: session!.messages, user, native: session!.native, options, io: { signal, onText: () => {}, onReasoning: () => {} } })
+          const result = await engine.turn({ system: session!.system, history: this.resolve(id, session!.messages), user, images, native: session!.native, options, io: { signal, onText: () => {}, onReasoning: () => {} } })
           // A turn that finished after a pause is discarded, so the transcript only holds what was saved.
           signal.throwIfAborted()
-          session!.messages.push({ role: 'user', content: user }, { role: 'assistant', content: result.text })
+          // Figures are stored by file name so the transcript survives a moved data folder.
+          session!.messages.push({ role: 'user', content: user, ...(images.length ? { images: images.map((path) => basename(path)) } : {}) }, { role: 'assistant', content: result.text })
           session!.native = result.native ?? session!.native
           publish({ usage: addUsage(state.usage, result.usage) })
           return result
@@ -170,29 +231,42 @@ export class Study {
       publish({ status: 'reading', current: '通读全文' })
       const headings = new Set(blocks.filter((b) => b.kind === 'heading').map((b) => b.id))
       const ids = new Set(blocks.map((b) => b.id))
-      let result = await ask(readMessage(paperText(this.host.title(id), blocks)))
+      const { kept: figures, skipped } = options.images ? pickFigures(this.host.figures(id)) : { kept: [], skipped: [] }
+      let result = await ask(readMessage(paperText(this.host.title(id), blocks), figures, skipped), figures.map((f) => f.path))
       plan.notes = parseNotes(result.text, headings, ids)
       if (!plan.notes) { result = await ask(repairNotesMessage); plan.notes = parseNotes(result.text, headings, ids) }
       plan.notes ??= { thread: '', sections: [], glossary: [], symbols: [] }
       save()
     }
     publish({ status: 'translating' })
-    for (let k = plan.position; k < plan.segments.length; k++) {
-      const segment = plan.segments[k]
-      publish({ current: segment.title, done: k })
-      const wanted = new Map(segment.ids.filter((blockId) => sources.has(blockId)).map((blockId) => [blockId, sources.get(blockId)!]))
-      let { ok, problems } = parseTranslation((await ask(translateMessage(k + 1, plan.segments.length, segment.title, [...wanted.keys()]))).text, wanted)
+    const translate = async (user: string, wanted: Map<string, string>) => {
+      let { ok, problems } = parseTranslation((await ask(user)).text, wanted)
       if (problems.length) {
         const retry = new Map(problems.map((p) => [p.id, wanted.get(p.id)!]))
-        const fixed = parseTranslation((await ask(repairMessage(problems))).text, retry)
+        const fixed = parseTranslation((await ask(repairMessage(problems, retry))).text, retry)
         ok = new Map([...ok, ...fixed.ok]); problems = fixed.problems
       }
       for (const [blockId, text] of ok) stored.items[blockId] = { h: hashes.get(blockId)!, t: text }
       plan.issues = [...plan.issues.filter((p) => !wanted.has(p.id)), ...problems]
+    }
+    for (let k = plan.position; k < plan.segments.length; k++) {
+      const segment = plan.segments[k]
+      publish({ current: segment.title, done: k })
+      const wanted = new Map(segment.ids.filter((blockId) => sources.has(blockId)).map((blockId) => [blockId, sources.get(blockId)!]))
+      await translate(translateMessage(k + 1, plan.segments.length, segment.title, [...wanted]), wanted)
       plan.position = k + 1
       save()
       publish({ done: k + 1, issues: plan.issues.length })
     }
-    publish({ status: 'done', current: undefined, detail: undefined, finishedAt: Date.now(), done: plan.segments.length })
+    // One last pass for every block still without a translation, in batches the model can keep straight.
+    const missing = units(blocks).filter((unit) => !stored.items[unit.id] || stored.items[unit.id].h !== unit.hash).map((unit) => unit.id)
+    for (let i = 0; i < missing.length; i += 8) {
+      const wanted = new Map(missing.slice(i, i + 8).map((blockId) => [blockId, sources.get(blockId)!]))
+      publish({ current: `补译 ${Math.min(i + 8, missing.length)} / ${missing.length} 块` })
+      await translate(fillMessage([...wanted]), wanted)
+      save()
+      publish({ issues: plan.issues.length })
+    }
+    publish({ status: 'done', current: undefined, detail: undefined, finishedAt: Date.now(), done: plan.segments.length, issues: plan.issues.length })
   }
 }

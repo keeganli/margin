@@ -6,11 +6,12 @@ import { join } from 'node:path'
 import { buildBlocks } from '../src/shared/blocks.ts'
 import { placeCards } from '../src/shared/margin-layout.ts'
 import { defaultSettings } from '../src/shared/settings.ts'
-import { mathPattern, sameMath, units } from '../src/shared/translate.ts'
+import { mathPattern, missingMath, sameMath, units } from '../src/shared/translate.ts'
+import { strongMarks } from '../src/shared/emphasis.ts'
 import { EngineFatal } from '../src/main/engines/types.ts'
 import { parseNotes, parseTranslation } from '../src/main/study/parse.ts'
 import { paperText, segments, segmentTarget } from '../src/main/study/plan.ts'
-import { Study } from '../src/main/study/index.ts'
+import { pickFigures, Study } from '../src/main/study/index.ts'
 import { exchanges, fromLegacy, Threads } from '../src/main/threads.ts'
 
 const para = (n, words = 40) => Array.from({ length: words }, (_, i) => `word${n}x${i}`).join(' ') + '.'
@@ -51,7 +52,34 @@ test('translation output: markers, duplicates, empties and formulas are checked 
   assert.equal(table.ok.get('b-t'), '表 1：结果。', 'a copied table is dropped from a caption translation')
   assert.equal(parseTranslation('<<b-h>>\n## 3 模型结构', new Map([['b-h', '3 Model Architecture']])).ok.get('b-h'), '3 模型结构')
   assert.ok(sameMath('$$a + b$$ and \\(x\\)', '\\(x\\) 和 $$a+b$$'))
-  assert.ok(!sameMath('$a$ $b$', '$a$'))
+  assert.ok(!sameMath('$a_1$ $b_2$', '$a_1$'))
+})
+
+test('formula checks ignore prose the parser wrapped in $…$, and catch answers shifted onto another block', () => {
+  // Seen in a real paper: "$( i . e .$" is a parsing artefact the model rightly unwraps.
+  assert.deepEqual(missingMath('tokens $( i . e .$ ids) $\\mathbf { c } _ { i }$', '（即标识符）$\\mathbf{c}_{i}$'), [])
+  assert.equal(missingMath('$x_1$ and $y$', '只有 y').length, 1, 'a real formula still has to survive')
+  const wanted = new Map([['b-p', 'Given the empirical successes of Transformer architectures in sequence modeling, backbones are adopted.'], ['b-q', 'where $\\mathbf{y}$ is the output.']])
+  const shifted = parseTranslation('<<b-p>>\n$$ P(\\mathbf{y}) = \\prod_t p_t $$\n<<b-q>>\n其中 $\\mathbf{y}$ 是输出，$\\mathbf{X}$ 是输入。', wanted)
+  assert.deepEqual(shifted.problems.map((p) => p.id), ['b-p', 'b-q'])
+  assert.match(shifted.problems[0].reason, /只有公式/)
+  assert.match(shifted.problems[1].reason, /原文没有的公式/)
+  assert.equal(parseTranslation('<<b-p>>\n[公式缺失？]', new Map([['b-p', wanted.get('b-p')]])).problems.length, 1)
+  const short = new Map([['b-s', 'Results on $\\mathbf{X}$ data.']])
+  assert.equal(parseTranslation('<<b-s>>\n$\\mathbf{X}$', short).problems.length, 1, 'a short block cannot be answered by its formula alone')
+  assert.equal(parseTranslation('<<b-s>>\n[译文缺失]', short).problems.length, 1, 'nor by a placeholder')
+  assert.equal(parseTranslation('<<b-h>>\n策略', new Map([['b-h', 'Strategy']])).ok.get('b-h'), '策略', 'a short real translation is kept')
+  assert.equal(parseTranslation('<<b-n>>\n*通讯作者：A。', new Map([['b-n', '\\*Corresponding author: A.']])).ok.get('b-n'), '\\*通讯作者：A。')
+})
+
+test('bold next to Chinese punctuation renders as bold, code and unpaired stars are left alone', () => {
+  assert.equal(strongMarks('**问题定义。**遵循近期研究'), '<strong>问题定义。</strong>遵循近期研究')
+  assert.equal(strongMarks('(i) **结构位置**：通过深度'), '(i) <strong>结构位置</strong>：通过深度')
+  assert.equal(strongMarks('标记“*”表示显著 and `a**b**c`'), '标记“*”表示显著 and `a**b**c`')
+  assert.equal(strongMarks('**跨\n行**'), '**跨\n行**')
+  assert.equal(strongMarks('``a **b** c`` 和 **粗**'), '``a **b** c`` 和 <strong>粗</strong>', 'multi-backtick spans are code')
+  assert.equal(strongMarks('~~~\nx **y** z\n~~~\n**粗**'), '~~~\nx **y** z\n~~~\n<strong>粗</strong>', 'tilde fences are code')
+  assert.equal(strongMarks('````\n**a**\n```\n**b**'), '````\n**a**\n```\n**b**', 'an unclosed fence runs to the end')
 })
 
 test('read-through notes accept fenced or bare JSON and drop unknown section ids', () => {
@@ -78,7 +106,7 @@ function scriptedEngine(script = {}) {
   const engine = {
     id: 'deepseek',
     async turn(input) {
-      calls.push(structuredClone({ system: input.system, history: input.history, user: input.user, native: input.native, parent: input.parent, parentLength: input.parentLength }))
+      calls.push(structuredClone({ system: input.system, history: input.history, user: input.user, images: input.images, native: input.native, parent: input.parent, parentLength: input.parentLength }))
       input.io.signal.throwIfAborted()
       if (script.before) await script.before(calls.length, input)
       if (input.user.includes('<paper>')) {
@@ -86,8 +114,8 @@ function scriptedEngine(script = {}) {
         return { text: `\`\`\`json\n${JSON.stringify({ thread: '主线', sections: [{ id: heading, guide: '引言导读' }], glossary: [], symbols: [] })}\n\`\`\``, reasoning: '', usage: { input: 1000, output: 50, cached: 0 } }
       }
       const ids = [...input.user.matchAll(/b-[a-z0-9]+(?:-\d+)?/g)].map((m) => m[0])
-      const bad = script.bad && !input.user.startsWith('以下块') ? script.bad : []
-      return { text: ids.map((id) => `<<${id}>>\n${bad.includes(id) ? '' : `译文 ${id} ${keepMath(id)}`.trim()}`).join('\n\n'), reasoning: '', usage: { input: 2000, output: 100, cached: 1500 } }
+      const bad = script.bad && !input.user.startsWith('以下') ? script.bad : []
+      return { text: ids.map((id) => `<<${id}>>\n${bad.includes(id) ? '' : `译文 ${id} ${sourceOf.get(id) ?? keepMath(id)}`.trim()}`).join('\n\n'), reasoning: '', usage: { input: 2000, output: 100, cached: 1500 } }
     },
   }
   return { engine, calls }
@@ -101,9 +129,11 @@ function host(t, markdown = paper) {
   mkdirSync(join(root, id))
   const list = buildBlocks({ markdown })
   const states = new Map()
+  const figures = []
   return {
+    figures,
     id, root, blocks: list, states,
-    study: { blocks: () => list, title: () => 'A Paper', folder: () => join(root, id), exists: () => true, state: (key) => states.get(key), setState: (key, value) => states.set(key, value) },
+    study: { blocks: () => list, title: () => 'A Paper', folder: () => join(root, id), exists: () => true, figures: () => figures, state: (key) => states.get(key), setState: (key, value) => states.set(key, value) },
   }
 }
 const settings = () => defaultSettings.ai
@@ -134,6 +164,60 @@ test('a study reads once, translates every segment, and keeps one append-only tr
   assert.equal(study.session(h.id).messages.length, 2 * calls.length)
 })
 
+test('a model that reads images gets the figures with the read-through, and keeps them in the transcript', async (t) => {
+  const h = host(t)
+  mkdirSync(join(h.root, h.id, 'images'))
+  writeFileSync(join(h.root, h.id, 'images', 'fig1.jpg'), 'jpg')
+  h.figures.push({ block: 'b-fig', caption: 'Figure 1: Overview.', path: join(h.root, h.id, 'images', 'fig1.jpg') })
+  const { engine, calls } = scriptedEngine()
+  const engines = { get: () => engine, options: async () => ({ model: 'm', effort: 'max', images: true }) }
+  const study = new Study(h.study, engines, settings, async () => {})
+  study.start(h.id)
+  await until(() => h.states.get(h.id)?.status === 'done')
+  assert.deepEqual(calls[0].images, [join(h.root, h.id, 'images', 'fig1.jpg')])
+  assert.match(calls[0].user, /第 1 张 → \[b-fig\] Figure 1: Overview\./)
+  assert.deepEqual(study.session(h.id).messages[0].images, ['fig1.jpg'], 'stored by file name')
+  assert.deepEqual(calls[1].history[0].images, [join(h.root, h.id, 'images', 'fig1.jpg')], 'later turns replay the figure')
+  assert.deepEqual(calls[1].images, [])
+  const h2 = host(t); h2.figures.push(h.figures[0])
+  const plain = scriptedEngine()
+  const second = new Study(h2.study, fakeEngines(plain.engine), settings, async () => {})
+  second.start(h2.id)
+  await until(() => h2.states.get(h2.id)?.status === 'done')
+  assert.deepEqual(plain.calls[0].images, [], 'text-only models get no figures')
+  assert.doesNotMatch(plain.calls[0].user, /另附论文中的/)
+})
+
+test('figures are picked within a per-file and total byte budget; the rest are reported', () => {
+  const sizes = { a: 1e6, big: 7e6, b: 2e6, c: 22e6, d: 1e6 }
+  const { kept, skipped } = pickFigures(Object.keys(sizes).map((path) => ({ path })), (path) => sizes[path])
+  assert.deepEqual(kept.map((f) => f.path), ['a', 'b', 'd'])
+  assert.deepEqual(skipped.map((f) => f.path), ['big', 'c'])
+  const many = pickFigures(Array.from({ length: 30 }, (_, i) => ({ path: String(i) })), () => 1000)
+  assert.equal(many.kept.length, 30, 'more than 24 small figures are all attached')
+})
+
+test('restarting a running study waits for it to stop, archives it in one folder, and studies again', async (t) => {
+  const h = host(t)
+  let study, restarted = false
+  const { engine, calls } = scriptedEngine({ before: (n) => { if (n === 3 && !restarted) { restarted = true; study.restart(h.id) } } })
+  study = new Study(h.study, fakeEngines(engine), settings, async () => {})
+  study.start(h.id)
+  await until(() => restarted && h.states.get(h.id)?.status === 'done')
+  assert.equal(calls.filter((c) => c.user.includes('<paper>')).length, 2, 'the paper was read again after the restart')
+  const { readdirSync } = await import('node:fs')
+  const archives = readdirSync(join(h.root, h.id)).filter((name) => name.startsWith('reset-'))
+  assert.equal(archives.length, 1)
+  assert.ok(readdirSync(join(h.root, h.id, archives[0])).includes('session.json'))
+  assert.ok(!existsSync(join(h.root, h.id, 'reset.json')))
+  // An interrupted reset (marker left behind) is completed before the next run instead of mixing files.
+  writeFileSync(join(h.root, h.id, 'reset.json'), JSON.stringify({ dir: 'reset-interrupted' }))
+  h.states.set(h.id, { status: 'idle', done: 0, total: 0 })
+  study.start(h.id)
+  await until(() => h.states.get(h.id)?.status === 'done')
+  assert.ok(existsSync(join(h.root, h.id, 'reset-interrupted', 'study.json')))
+})
+
 test('blocks that fail validation get one repair request; the rest are kept and recorded', async (t) => {
   const h = host(t)
   const target = segments(h.blocks)[0].ids[0]
@@ -145,6 +229,53 @@ test('blocks that fail validation get one repair request; the rest are kept and 
   assert.ok(repair, 'a repair turn was sent')
   assert.deepEqual([...repair.user.matchAll(/b-[a-z0-9]+(?:-\d+)?/g)].map((m) => m[0]), [target])
   assert.match(study.translations(h.id)[target], new RegExp(`^译文 ${target}`))
+})
+
+test('blocks still missing after their segment get a final fill pass, and a finished study with gaps can be topped up', async (t) => {
+  const h = host(t)
+  const target = segments(h.blocks)[1].ids[0]
+  const refuse = true
+  const { engine, calls } = scriptedEngine({ bad: [target] })
+  const original = engine.turn
+  engine.turn = async (input) => {
+    const result = await original(input)
+    // The repair answer is also bad for this block until the fill pass.
+    if (refuse && input.user.startsWith('以下块')) return { ...result, text: result.text.replace(new RegExp(`<<${target}>>\\n[^<]*`), `<<${target}>>\n`) }
+    return result
+  }
+  const study = new Study(h.study, fakeEngines(engine), settings, async () => {})
+  study.start(h.id)
+  await until(() => h.states.get(h.id)?.status === 'done')
+  const fill = calls.find((call) => call.user.startsWith('以下 1 块此前没有'))
+  assert.ok(fill, 'a fill request was sent for the block')
+  assert.ok(fill.user.includes(`<<${target}>>\n${sourceOf.get(target)}`), 'the fill request carries the source text')
+  assert.ok(study.translations(h.id)[target])
+  assert.equal(h.states.get(h.id).issues, 0)
+  // A finished study with gaps is topped up and stays readable meanwhile.
+  h.states.set(h.id, { ...h.states.get(h.id), issues: 1 })
+  const stored = JSON.parse(readFileSync(join(h.root, h.id, 'translation.json'), 'utf8'))
+  delete stored.items[target]; writeFileSync(join(h.root, h.id, 'translation.json'), JSON.stringify(stored))
+  const finishedAt = h.states.get(h.id).finishedAt
+  study.start(h.id)
+  assert.equal(h.states.get(h.id).finishedAt, finishedAt)
+  await until(() => h.states.get(h.id)?.status === 'done' && h.states.get(h.id).issues === 0)
+  assert.ok(study.translations(h.id)[target], 'the gap was filled')
+  const sent = calls.length
+  study.start(h.id)
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(calls.length, sent, 'a complete study is not restarted')
+})
+
+test('each translation request carries the source text of exactly the blocks it asks for', async (t) => {
+  const h = host(t)
+  const { engine, calls } = scriptedEngine()
+  const study = new Study(h.study, fakeEngines(engine), settings, async () => {})
+  study.start(h.id)
+  await until(() => h.states.get(h.id)?.status === 'done')
+  const first = segments(h.blocks)[0]
+  const request = calls.find((call) => call.user.startsWith('翻译第 1 '))
+  assert.deepEqual([...request.user.matchAll(/<<(b-[a-z0-9-]+)>>/g)].map((m) => m[1]), first.ids)
+  assert.ok(request.user.includes(sourceOf.get(first.ids[0])))
 })
 
 test('pausing stops after the current request; starting again continues from the next segment', async (t) => {
@@ -240,6 +371,12 @@ test('a thread forks from the end of the study and never changes the study trans
   assert.equal(calls.at(-1).history.length, session.messages.length)
   assert.match(calls.at(-1).user, /关于全文/)
   assert.throws(() => threads.edit(h.id, other.id, 'x'), /不能修改/)
+  const file = join(h.root, h.id, 'threads.json')
+  const withNative = JSON.parse(readFileSync(file, 'utf8')); withNative.threads[0].native = { engine: 'codex', model: 'm', threadId: 'old' }
+  writeFileSync(file, JSON.stringify(withNative))
+  threads.forgetSessions(h.id)
+  const after = JSON.parse(readFileSync(file, 'utf8')).threads
+  assert.ok(after.every((row) => !row.native) && after[0].messages.length === withNative.threads[0].messages.length, 'a restudy drops engine sessions but keeps messages')
   const stored = JSON.parse(readFileSync(join(h.root, h.id, 'threads.json'), 'utf8'))
   assert.ok(stored.threads.every((row) => !('native' in row) || row.native === undefined), 'stateless engines keep no native session')
 })

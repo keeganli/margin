@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Check, FileText, Link, MoreHorizontal, Pause, Pencil, RefreshCw, Search, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import type { Article, ArticleCard, Secrets } from '../../shared/articles'
 import { engineNames, type Settings } from '../../shared/settings'
-import type { EngineStatus } from '../../shared/study'
+import { studyReady, type EngineStatus } from '../../shared/study'
 import type { Progress } from './ArticlePage'
 import { StudySteps, studyEngine, studyPercent } from './StudySteps'
 import { displayCombo } from './shortcuts'
@@ -22,6 +22,7 @@ type Props = {
   onPause: (id: string) => void
   onRetry: (id: string) => void
   onReparse: (id: string) => void
+  onRestudy: (id: string) => void
   onRename: (id: string, title: string) => void
   onRemove: (id: string) => void
   onSettings: (section: 'ai' | 'parsing') => void
@@ -41,7 +42,7 @@ const relative = (at?: number) => {
   return new Date(at).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
 }
 const date = (at: number) => new Date(at).toDateString() === new Date().toDateString() ? '今天' : new Date(at).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
-const readable = (a: Article) => a.status === 'ready' && a.study?.status === 'done'
+const readable = (a: Article) => a.status === 'ready' && studyReady(a.study)
 const studying = (a: Article) => a.status === 'ready' && ['queued', 'reading', 'translating'].includes(a.study?.status ?? '')
 const order = (a: Article) => ({ reading: 0, translating: 0, queued: 1, failed: 2, paused: 3, stale: 4, idle: 5, done: 9 } as Record<string, number>)[a.study?.status ?? 'idle'] ?? 5
 
@@ -49,7 +50,7 @@ function Status({ article }: { article: Article }) {
   if (article.status === 'failed') return <span className="status bad"><i />解析失败</span>
   if (article.status !== 'ready') return <span className="status run"><i />解析中</span>
   const s = article.study?.status
-  if (s === 'done') return <span className="status ok"><i />可阅读</span>
+  if (studyReady(article.study)) return <span className="status ok"><i />可阅读{article.study?.issues ? ` · ${article.study.issues} 块未译` : ''}</span>
   if (s === 'reading' || s === 'translating') return <span className="status run"><i />学习中 {studyPercent(article)}%</span>
   if (s === 'queued') return <span className="status run"><i />排队学习</span>
   if (s === 'failed') return <span className="status bad"><i />学习中断</span>
@@ -60,7 +61,7 @@ function Cover({ card, title }: { card?: ArticleCard; title: string }) {
   return <div className="cover">{card?.image ? <img src={card.image} alt="" loading="lazy" /> : <span className="cover-letter">{title.trim().slice(0, 1).toUpperCase()}</span>}</div>
 }
 
-export function Home({ articles, cards, progress, settings, secrets, engines, onOpen, onImportPdf, onImportUrl, onStudy, onPause, onRetry, onReparse, onRename, onRemove, onSettings }: Props) {
+export function Home({ articles, cards, progress, settings, secrets, engines, onOpen, onImportPdf, onImportUrl, onStudy, onPause, onRetry, onReparse, onRestudy, onRename, onRemove, onSettings }: Props) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [url, setUrl] = useState<{ value: string; format: 'pdf' | 'html' } | null>(null)
@@ -75,7 +76,8 @@ export function Home({ articles, cards, progress, settings, secrets, engines, on
     const fresh = done.filter((a) => !progress[a.id]).sort((a, b) => (b.study?.finishedAt ?? 0) - (a.study?.finishedAt ?? 0))
     return [...read, ...fresh].slice(0, 2)
   }, [articles, progress])
-  const learning = articles.filter((a) => !readable(a)).filter(match).sort((a, b) => order(a) - order(b) || b.created - a.created)
+  // A top-up keeps an article readable, but its progress and pause control still belong here.
+  const learning = articles.filter((a) => !readable(a) || studying(a)).filter(match).sort((a, b) => order(a) - order(b) || b.created - a.created)
   const counts = { all: articles.length, ready: articles.filter(readable).length, studying: articles.filter(studying).length, waiting: articles.filter((a) => !readable(a) && !studying(a)).length }
   const listed = articles.filter(match).filter((a) => filter === 'all' || (filter === 'ready' ? readable(a) : filter === 'studying' ? studying(a) : !readable(a) && !studying(a)))
   const submitUrl = async () => { if (url?.value.trim() && await onImportUrl(url.value.trim(), url.format)) setUrl(null) }
@@ -83,6 +85,8 @@ export function Home({ articles, cards, progress, settings, secrets, engines, on
   const actions = (a: Article, key: string) => menu === key && (
     <div className="row-menu" onMouseLeave={() => setMenu(null)}>
       <button onClick={() => { setRename({ id: a.id, value: a.title }); setMenu(null) }}><Pencil size={13} />重命名</button>
+      {readable(a) && (a.study?.issues ?? 0) > 0 && <button onClick={() => { setMenu(null); onStudy(a.id) }}><Sparkles size={13} />补译 {a.study!.issues} 块</button>}
+      {a.status === 'ready' && a.study && a.study.status !== 'idle' && <button onClick={() => { setMenu(null); onRestudy(a.id) }}><Sparkles size={13} />重新 AI 学习</button>}
       {a.status === 'ready' && <button disabled={a.reparsing} onClick={() => { setMenu(null); onReparse(a.id) }}><RefreshCw size={13} />重新解析</button>}
       <button className="danger" onClick={() => { setMenu(null); onRemove(a.id) }}><Trash2 size={13} />删除</button>
     </div>

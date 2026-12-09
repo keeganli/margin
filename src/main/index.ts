@@ -12,7 +12,7 @@ import { Study } from './study'
 import { Threads } from './threads'
 import type { Mark, Secrets } from '../shared/articles'
 import type { EngineId, Settings } from '../shared/settings'
-import type { Anchor, ThreadEvent } from '../shared/study'
+import { studyReady, type Anchor, type ThreadEvent } from '../shared/study'
 import { configTemplate, maxConfigBytes, parseConfig, type ConfigImport } from '../shared/config'
 
 // Set the data path before requesting the singleton lock. Never migrate packaged user data into dev.
@@ -77,12 +77,12 @@ else {
     const engines = new Engines(() => store.get().ai, (service) => store.secret(service), dataPath)
     const study = new Study({
       blocks: (id) => articles.blocks(id), title: (id) => articles.title(id), folder: (id) => articles.folder(id), exists: (id) => articles.exists(id),
-      state: (id) => articles.study(id), setState: (id, state) => articles.setStudy(id, state),
+      figures: (id) => articles.figures(id), state: (id) => articles.study(id), setState: (id, state) => articles.setStudy(id, state),
     }, engines, () => store.get().ai)
     const emit = (event: ThreadEvent) => window?.webContents.send('thread:event', event)
     const threads = new Threads({
       blocks: (id) => articles.blocks(id), folder: (id) => articles.folder(id), exists: (id) => articles.exists(id),
-      studied: (id) => articles.study(id)?.status === 'done', legacyNotes: (id) => articles.legacyNotes(id), clearLegacyNotes: (id) => articles.clearLegacyNotes(id),
+      studied: (id) => studyReady(articles.study(id)), legacyNotes: (id) => articles.legacyNotes(id), clearLegacyNotes: (id) => articles.clearLegacyNotes(id),
     }, study, engines, () => store.get().ai, emit)
     articles.onReparsed = (id, before, after, revision) => { threads.remap(id, before, after); study.stale(id, revision) }
 
@@ -121,7 +121,7 @@ else {
       return answer.response === 1 ? articles.importPdf(path) : null
     }
     const readyArticle = (id: string) => { if (!articles.isReady(id)) throw new Error('文章尚未解析完成。') }
-    const studied = (id: string) => { readyArticle(id); if (articles.study(id)?.status !== 'done') throw new Error('完成 AI 学习后才能打开这篇文章。') }
+    const studied = (id: string) => { readyArticle(id); if (!studyReady(articles.study(id))) throw new Error('完成 AI 学习后才能打开这篇文章。') }
     const engine = (value: unknown): EngineId => { if (!engineIds.includes(value as EngineId)) throw new Error('未知的 AI 引擎。'); return value as EngineId }
     const effort = (value: unknown) => typeof value === 'string' && /^[\w-]{1,20}$/.test(value) ? value : undefined
 
@@ -177,6 +177,11 @@ else {
     handle('study:notes', (id: string) => { readyArticle(id); return study.notes(id) })
     handle('study:start', (id: string) => { readyArticle(id); study.start(id) })
     handle('study:pause', (id: string) => study.pause(id))
+    handle('study:restart', async (id: string) => {
+      readyArticle(id)
+      if (!await confirm(`重新 AI 学习「${articles.title(id)}」？`, '会从通读开始重新学习和翻译，学完前不能打开这篇文章。批注会保留；旧的学习记录留在数据目录中。', '重新学习')) return false
+      threads.forgetSessions(id); study.restart(id); return true
+    })
 
     // Threads
     handle('thread:list', (id: string) => { readyArticle(id); return threads.list(id) })

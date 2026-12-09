@@ -1,7 +1,7 @@
 // End-to-end check of AI study + one annotation thread on a real parsed article, outside Electron.
 // Usage: node --import ./tests/resolve.mjs scripts/try-study.mjs <article-folder> [engine=codex|pi] [effort] [--plan]
 // Copies the article's content.json into a temp folder, so the real library is not touched.
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildBlocks } from '../src/shared/blocks.ts'
@@ -20,7 +20,7 @@ if (process.argv.includes('--plan')) process.exit(0)
 
 const root = mkdtempSync(join(tmpdir(), 'margin-try-'))
 const id = 'f'.repeat(64)
-mkdirSync(join(root, id)); copyFileSync(join(source, 'content.json'), join(root, id, 'content.json'))
+mkdirSync(join(root, id)); copyFileSync(join(source, 'content.json'), join(root, id, 'content.json')); cpSync(join(source, 'images'), join(root, id, 'images'), { recursive: true })
 const data = mkdtempSync(join(tmpdir(), 'margin-try-data-'))
 const engine = engineId === 'pi' ? new PiEngine(() => ({ path: '', model: 'openai-codex/gpt-5.6-luna', effort }), data) : new CodexEngine(() => ({ path: '', model: '', effort }), join(data, 'work'))
 const status = await engine.status(true)
@@ -34,10 +34,13 @@ const timed = { id: engineId, turn: async (input) => {
   console.log(`  turn ${turns.length}: ${((Date.now() - began) / 1000).toFixed(1)} s · in ${result.usage?.input ?? '?'} (cached ${result.usage?.cached ?? 0}) out ${result.usage?.output ?? '?'} · ${turns.at(-1).user}`)
   return result
 } }
-const engines = { get: () => timed, options: async () => ({ model, effort }) }
+const engines = { get: () => timed, options: async () => ({ model, effort, images: useImages }) }
 const states = new Map()
 const settings = () => ({ ...defaultSettings.ai, engine: engineId })
-const study = new Study({ blocks: () => blocks, title: () => 'Attention Is All You Need', folder: () => join(root, id), exists: () => true, state: (k) => states.get(k), setState: (k, v) => states.set(k, v) }, engines, settings)
+const assets = JSON.parse(readFileSync(join(source, 'content.json'), 'utf8')).assets
+const figures = blocks.filter((b) => b.kind === 'figure').flatMap((b) => (b.panels ?? []).flatMap((p) => { const f = assets[p.src] ?? assets[p.src.replace(/^\.\//, '')]; return f ? [{ block: b.id, caption: (b.caption ?? '').slice(0, 160), path: join(source, 'images', f) }] : [] }))
+const useImages = process.argv.includes('--images')
+const study = new Study({ figures: () => figures, blocks: () => blocks, title: () => process.env.TITLE ?? 'Paper', folder: () => join(root, id), exists: () => true, state: (k) => states.get(k), setState: (k, v) => states.set(k, v) }, engines, settings)
 const began = Date.now()
 study.start(id)
 while (!['done', 'failed', 'paused'].includes(states.get(id)?.status)) await new Promise((r) => setTimeout(r, 500))
@@ -47,6 +50,7 @@ console.log('usage', JSON.stringify(state.usage))
 const notes = study.notes(id)
 console.log('notes: thread', notes?.thread.length, 'chars ·', notes?.sections.length, 'guides ·', notes?.glossary.length, 'terms ·', notes?.symbols.length, 'symbols')
 console.log('guide sample:', notes?.sections[1]?.guide)
+if (useImages) console.log('figures attached:', figures.length)
 const translations = study.translations(id)
 console.log('translated blocks', Object.keys(translations).length)
 for (const block of blocks.filter((b) => b.kind === 'text').slice(2, 4)) console.log(`\n[${block.id}] ${block.text.slice(0, 160)}\n→ ${translations[block.id]?.slice(0, 160)}`)
@@ -55,7 +59,7 @@ if (state.status === 'done') {
   const done = new Promise((resolve) => { threads = new Threads({ blocks: () => blocks, folder: () => join(root, id), exists: () => true, studied: () => true, legacyNotes: () => [], clearLegacyNotes: () => {} }, study, engines, settings, (e) => { if (e.type === 'done') resolve(e.thread) }) })
   var threads
   await new Promise((r) => setTimeout(r, 0))
-  threads.create(id, { block: anchor.id, quote: anchor.text.slice(0, 80) }, '为什么这里要除以 √d_k？用一个小例子说明。', true)
+  threads.create(id, { block: anchor.id, quote: anchor.text.slice(0, 80) }, process.env.QUESTION ?? '为什么这里要除以 √d_k？用一个小例子说明。', true)
   const thread = await done
   const answer = thread.messages.at(-1)
   console.log(`\nthread answer (${answer.state}, ${answer.meta?.ms} ms):\n${answer.text.slice(0, 900)}`)

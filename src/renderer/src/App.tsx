@@ -171,7 +171,7 @@ export function App() {
     { id: 'settings', title: '设置', group: '前往', run: () => setSettingsOpen('appearance') },
     { id: 'engine', title: 'AI 引擎设置', group: '前往', run: () => setSettingsOpen('ai') },
     { id: 'export', title: '导出全部批注', group: '操作', run: () => run(async () => { if (await api.exportAllNotes()) notify('已导出批注') }) },
-    ...articles.map((a) => ({ id: a.id, title: a.title, group: a.study?.status === 'done' ? '打开文章' : '查看学习进度', run: () => open(a.id) })),
+    ...articles.map((a) => ({ id: a.id, title: a.title, group: a.study?.finishedAt ? '打开文章' : '查看学习进度', run: () => open(a.id) })),
   ], [articles, home, importPdf, open, run, notify])
 
   if (!settings) return <div className="boot" />
@@ -206,7 +206,7 @@ export function App() {
           </>
           : <Home articles={articles} cards={cards} progress={progress} settings={settings} secrets={secrets} engines={engines}
             onOpen={open} onImportPdf={importPdf} onImportUrl={importUrl} onStudy={study} onPause={pause}
-            onRetry={(id) => run(async () => { await api.retry(id); await refresh() })} onReparse={(id) => run(async () => { await api.reparse(id); await refresh() })}
+            onRetry={(id) => run(async () => { await api.retry(id); await refresh() })} onReparse={(id) => run(async () => { await api.reparse(id); await refresh() })} onRestudy={(id) => run(async () => { await api.restartStudy(id); await refresh() })}
             onRename={(id, title) => run(async () => { await api.rename(id, title); await refresh() })} onRemove={remove} onSettings={(section) => setSettingsOpen(section)} />}
         {toast && <div className="toast">{toast}</div>}
         {dragging && <div className="drop-overlay"><div>松开即可导入 PDF</div></div>}

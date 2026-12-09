@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-51468b?style=flat" alt="MIT 许可证" /></a>
 </p>
 
-<h3 align="center">👉 <a href="https://github.com/keeganli/margin/releases/tag/v0.4.0">下载 Margin v0.4.0 · 试装版</a></h3>
+<h3 align="center">👉 <a href="https://github.com/keeganli/margin/releases/tag/v0.4.1">下载 Margin v0.4.1 · 试装版</a></h3>
 
 <p align="center">
   <a href="assets/readme/reader.webp"><img src="assets/readme/reader.webp" alt="Margin 阅读页：双语正文、AI 导读、右侧批注栏" width="960" /></a>
@@ -23,7 +23,7 @@
 
 ## 🍵 读论文，本来不该这么累
 
-以前读一篇英文论文：翻译软件一段一段地贴 🧩，术语前后翻得不一样 😵‍💫，看到第 5 节忘了第 2 节的符号 🤯，想问个问题还得切到聊天框，把上下文再解释一遍 🔁。
+以前读一篇英文论文：翻译软件一段一段地贴，术语前后翻得不一样，看到第 5 节忘了第 2 节的符号，想问个问题还得切到聊天框，把上下文再解释一遍。
 
 Margin 换了个顺序：**AI 先自己把整篇论文认真读完、译完，记在心里。** 等你翻开时，它已经是一位读过这篇论文的学伴了 🧑‍🏫。
 
@@ -50,7 +50,7 @@ flowchart LR
       1️⃣ 通读全文，写下全文主线、<b>每一节的导读</b>和术语表<br />
       2️⃣ 带着这份笔记，<b>按章节从头到尾翻译</b><br /><br />
       所以第 5 节和第 1 节用的是同一套译法，后文才定义的符号，前文也翻得对 🎯。公式一个不少，少了会自动重译 🔧。<br /><br />
-      ⏸️ 随时暂停，退出后下次从中断的那一段继续。
+      ⏸️ 随时暂停。
     </td>
     <td width="58%" valign="middle"><a href="assets/readme/reader.webp"><img src="assets/readme/reader.webp" alt="双语阅读与节导读" width="100%" /></a></td>
   </tr>
@@ -99,24 +99,19 @@ flowchart LR
 
 ## 🔐 你的论文，留在你的电脑里
 
-- 🏠 论文、译文、学习记录和批注都存在本机，读过的论文断网也能看。
+- 🏠 论文、译文、学习记录和批注都存在本机。
 - 🔑 API Key 经系统钥匙串加密保存。
 - 📤 会离开你电脑的只有：上传给 MinerU 解析的 PDF；AI 学习时发给所选模型的正文；批注提问时发出的学习记录和问题。本机 Agent 在本机转发，但模型在云端时内容仍会发出。
 - 🧰 Margin 不给 AI 任何工具，它不能运行命令、读你的文件或上网。本机 Codex 一旦尝试调用工具，这一轮会被立即停下 🛑。
 
-## 🛠️ 给开发者
-
-```sh
-npm ci           # Node.js 24 LTS
-npm run dev      # 开发窗口（独立的 Margin Dev 数据目录）
-npm test         # 单元测试
-npm run build    # 类型检查 + 生产构建
-npm run dist     # Apple Silicon DMG + Windows x64 安装包，产物在 release/
-```
-
-技术栈：Electron · React · TypeScript · KaTeX · MinerU。
 
 ## 🗒️ 版本记录
+
+### [v0.4.1](https://github.com/keeganli/margin/releases/tag/v0.4.1) · 试装版 🖼️
+
+- 👀 **AI 能看图了**：通读时把论文里的图一起交给支持看图的模型，问图表时它看的是图本身。
+- 🩹 **补译**：有段落没译出来时，一键「补译」只重译这些块；也可以「重新 AI 学习」。
+- 🐛 修复部分段落不翻译、中文加粗显示成 `**` 的问题。
 
 ### [v0.4.0](https://github.com/keeganli/margin/releases/tag/v0.4.0) · 试装版 🎉
 

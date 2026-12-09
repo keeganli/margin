@@ -105,6 +105,17 @@ export class Articles {
     return { ...stored, marks: this.migrate(entry).marks }
   }
   blocks(id: string): Block[] { this.ready(id); return this.load(id).blocks }
+  /** Every panel of every figure, with its caption, for models that can look at figures. */
+  figures(id: string): { block: string; caption: string; path: string }[] {
+    this.ready(id)
+    const { blocks, stored } = this.load(id)
+    return blocks.flatMap((block) => block.kind !== 'figure' ? [] : (block.panels ?? []).flatMap((panel, i, all) => {
+      const file = Object.hasOwn(stored.assets, panel.src) ? stored.assets[panel.src] : stored.assets[panel.src.replace(/^\.\//, '')]
+      const path = file && this.asset(id, file)
+      const caption = `${all.length > 1 ? `（子图 ${panel.label ?? i + 1}）` : ''}${(block.caption ?? '').slice(0, 160)}`
+      return path && existsSync(path) ? [{ block: block.id, caption, path }] : []
+    }))
+  }
   /** Cover image, authors and annotation summary for the library home. */
   cards(threads: (id: string) => Thread[]): ArticleCard[] {
     return this.entries.filter((entry) => entry.status === 'ready').map((entry) => {
