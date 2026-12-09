@@ -1,5 +1,5 @@
 import type { StudyNotes } from '../../shared/study'
-import { sameMath } from '../../shared/translate'
+import { extraMath, missingMath } from '../../shared/translate'
 
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.trim().slice(0, max) : ''
 
@@ -23,7 +23,7 @@ export function parseNotes(answer: string, headings: ReadonlySet<string>, blocks
   }
 }
 
-export type Problem = { id: string; reason: string }
+export type Problem = { id: string; reason: string; /** The model's best attempt, kept when only formulas differ. */ draft?: string }
 
 /**
  * Splits a translation answer on `<<b-xxxx>>` markers and checks each block: requested, present once,
@@ -47,7 +47,15 @@ export function parseTranslation(answer: string, sources: ReadonlyMap<string, st
     let body = bodies[0].replace(/<table[\s\S]*?<\/table>/gi, '').replace(/^\[(?:图|表)\]\s*/, '').trim()
     if (!/^#/.test(source)) body = body.replace(/^#{1,6}\s+/, '')
     if (!body) { problems.push({ id, reason: '译文为空' }); continue }
-    if (!sameMath(source, body)) { problems.push({ id, reason: '公式与原文不一致（数量或内容变了）' }); continue }
+    // The model dropped the backslash of an escaped leading "\*" (footnote marks): restore it.
+    if (/^\\\*/.test(source) && /^\*(?!\*)/.test(body)) body = `\\${body}`
+    // A shifted answer carries the neighbouring equation or a placeholder instead of this block's prose.
+    const prose = source.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g, '').trim().length
+    if (prose > 40 && body.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g, '').trim().length < prose * 0.12) { problems.push({ id, reason: '译文只有公式或过短，可能对错了块' }); continue }
+    const foreign = extraMath(source, body)
+    if (foreign.length) { problems.push({ id, reason: `出现了原文没有的公式 $${foreign[0]}$，可能对错了块` }); continue }
+    const lost = missingMath(source, body)
+    if (lost.length) { problems.push({ id, reason: `漏掉或改动了公式 ${lost.slice(0, 3).map((f) => `$${f}$`).join('、')}`, draft: body }); continue }
     ok.set(id, body)
   }
   return { ok, problems }

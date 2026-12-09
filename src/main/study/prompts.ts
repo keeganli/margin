@@ -3,7 +3,7 @@
  * afterwards (prefix caches depend on it), so bump `studyPromptVersion` for meaningful edits; old sessions
  * keep the prompt they started with.
  */
-export const studyPromptVersion = 2
+export const studyPromptVersion = 3
 
 export function systemPrompt(target: string): string {
   return `你是 Margin，用户的论文学习搭档。你会先通读用户导入的一篇论文、把它逐段翻译成${target}，然后在用户阅读时回答他在原文旁写下的批注。整篇论文、你的通读笔记和译文都在这段对话里，它们就是你对这篇论文的记忆。
@@ -20,7 +20,7 @@ sections 覆盖每个一、二级标题，id 必须原样取自原文的锚点�
 被要求翻译某一段时，按给定顺序逐块输出，每块以单独一行的 <<块锚点>> 开头，后面接译文，不加任何解释：
 <<b-3f2a>>
 译文……
-规则：译成通顺、准确的${target}学术文字；按通读时确定的术语表统一译法，术语首次出现时可在括号里保留原文；行内和独立公式（$…$、$$…$$、\\(…\\)、\\[…\\]）原样保留、数量不变；保留 Markdown 格式（加粗、列表、标题符号）；引用标记如 [12]、(Smith et al., 2020) 原样保留；人名、模型名、数据集名不译。标题只译标题文字。图和表的块只译题注那一句，不要输出图片标记、表格或表格里的内容。
+规则：译成通顺、准确的${target}学术文字；按通读时确定的术语表统一译法，术语首次出现时可在括号里保留原文；行内和独立公式（$…$、$$…$$、\\(…\\)、\\[…\\]）原样保留、数量不变；保留 Markdown 格式（加粗、列表、标题符号），加粗的 ** 必须成对；原文里转义的符号（如 \\*）保持转义；引用标记如 [12]、(Smith et al., 2020) 原样保留；人名、模型名、数据集名不译。标题只译标题文字。图和表的块只译题注那一句，不要输出图片标记、表格或表格里的内容。
 
 ## 回答批注
 用户会在某段原文旁写批注提问。先回答他此刻真正想弄懂的事；问为什么，就和最容易混淆的做法比较；抽象机制难懂时，用一个小到能走完的例子演示关键一步，自拟的数字要说明是举例。追问是同一场讨论，沿用刚才的符号和例子；先前的解释与原文冲突时，直接改正。可以用常识和推理帮助理解，但不要把你的解释说成作者的结论。引用论文的具体说法、数字、公式或实验结果时，在句末附上原文锚点，如 [b-3f2a]，原样照抄，可以连写；只用实际出现过的锚点。用${target}回答，篇幅与问题相称，不要套固定标题。`
@@ -29,11 +29,15 @@ sections 覆盖每个一、二级标题，id 必须原样取自原文的锚点�
 export const readMessage = (paper: string) =>
   `下面是这篇论文的全文。每块前的 [b-xxxx] 是它的锚点。\n\n<paper>\n${paper}\n</paper>\n\n请通读全文，按约定只输出通读结果的 JSON 代码块。`
 
-export const translateMessage = (index: number, total: number, title: string, ids: string[]) =>
-  `翻译第 ${index} / ${total} 段「${title}」，共 ${ids.length} 块，按顺序：${ids.join(', ')}`
+/** Each block's source goes with its anchor, so the model cannot drift onto an equation it saw in the paper. */
+export const translateMessage = (index: number, total: number, title: string, blocks: [string, string][]) =>
+  `翻译第 ${index} / ${total} 段「${title}」，共 ${blocks.length} 块。只翻译下面列出的块，逐块输出，每块以对应的 <<锚点>> 开头；中间的独立公式不用输出。\n\n${blocks.map(([id, text]) => `<<${id}>>\n${text}`).join('\n\n')}`
 
-export const repairMessage = (problems: { id: string; reason: string }[]) =>
-  `以下块的译文没有通过检查，请只重译这些块，格式不变：\n${problems.map((p) => `- ${p.id}：${p.reason}`).join('\n')}`
+export const fillMessage = (blocks: [string, string][]) =>
+  `以下 ${blocks.length} 块此前没有得到可用的译文，请补译，格式不变：\n\n${blocks.map(([id, text]) => `<<${id}>>\n${text}`).join('\n\n')}`
+
+export const repairMessage = (problems: { id: string; reason: string }[], sources: ReadonlyMap<string, string>) =>
+  `以下块的译文没有通过检查，请只重译这些块，格式不变：\n\n${problems.map((p) => `（${p.reason}）\n<<${p.id}>>\n${sources.get(p.id) ?? ''}`).join('\n\n')}`
 
 export const repairNotesMessage = '上一条不是有效的 JSON。请只输出一个 ```json 代码块，结构与约定一致。'
 

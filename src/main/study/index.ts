@@ -9,7 +9,7 @@ import { units } from '../../shared/translate'
 import { EngineFatal, type Engines, type Message, type NativeRef, type TurnResult } from '../engines'
 import { parseNotes, parseTranslation, type Problem } from './parse'
 import { estimateTokens, paperText, segments, type Segment } from './plan'
-import { readMessage, repairMessage, repairNotesMessage, studyPromptVersion, systemPrompt, translateMessage } from './prompts'
+import { fillMessage, readMessage, repairMessage, repairNotesMessage, studyPromptVersion, systemPrompt, translateMessage } from './prompts'
 
 /** The study session: Margin's canonical, append-only transcript. Threads fork from its end. */
 export type Session = {
@@ -67,8 +67,10 @@ export class Study {
   start(id: string): void {
     if (!this.host.exists(id) || this.busy(id)) return
     const state = this.host.state(id)
-    if (state?.status === 'done') return
+    // A finished study can still be topped up when some blocks never got a usable translation.
+    if (state?.status === 'done' && !state.issues) return
     this.host.setState(id, { ...(state ?? { done: 0, total: 0 }), status: 'queued', detail: undefined })
+    // Old sessions were written with an earlier prompt; topping them up still works on the same transcript.
     this.queue.push(id)
     void this.pump()
   }
@@ -89,6 +91,17 @@ export class Study {
     }
     rmSync(this.file(id, 'translation.json'), { force: true })
     if (this.host.state(id)) this.host.setState(id, { status: 'stale', done: 0, total: 0 })
+  }
+  /** Throws away the study (kept on disk as `*.reset-<time>.json`) and studies the article again. */
+  restart(id: string): void {
+    this.forget(id)
+    const stamp = Date.now().toString(36)
+    for (const name of ['session.json', 'study.json', 'translation.json']) {
+      const file = this.file(id, name)
+      if (existsSync(file)) renameSync(file, this.file(id, name.replace('.json', `.reset-${stamp}.json`)))
+    }
+    this.host.setState(id, { status: 'idle', done: 0, total: 0 })
+    this.start(id)
   }
   forget(id: string): void { const at = this.queue.indexOf(id); if (at >= 0) this.queue.splice(at, 1); if (this.running?.id === id) { this.running.reason = 'pause'; this.running.controller.abort() } }
 
@@ -135,6 +148,8 @@ export class Study {
     let state: StudyState = {
       status: plan.notes || session.messages.length ? 'translating' : 'reading', done: plan.position, total: plan.segments.length,
       engine: engineId, model: options.model, effort: options.effort, startedAt: previous?.startedAt ?? Date.now(), usage: previous?.usage, issues: plan.issues.length,
+      // A top-up of a finished study keeps it readable.
+      ...(previous?.finishedAt ? { finishedAt: previous.finishedAt } : {}),
     }
     const publish = (patch: Partial<StudyState>) => { state = { ...state, ...patch }; if (this.host.exists(id)) this.host.setState(id, state) }
     const save = () => {
@@ -177,22 +192,34 @@ export class Study {
       save()
     }
     publish({ status: 'translating' })
-    for (let k = plan.position; k < plan.segments.length; k++) {
-      const segment = plan.segments[k]
-      publish({ current: segment.title, done: k })
-      const wanted = new Map(segment.ids.filter((blockId) => sources.has(blockId)).map((blockId) => [blockId, sources.get(blockId)!]))
-      let { ok, problems } = parseTranslation((await ask(translateMessage(k + 1, plan.segments.length, segment.title, [...wanted.keys()]))).text, wanted)
+    const translate = async (user: string, wanted: Map<string, string>) => {
+      let { ok, problems } = parseTranslation((await ask(user)).text, wanted)
       if (problems.length) {
         const retry = new Map(problems.map((p) => [p.id, wanted.get(p.id)!]))
-        const fixed = parseTranslation((await ask(repairMessage(problems))).text, retry)
+        const fixed = parseTranslation((await ask(repairMessage(problems, retry))).text, retry)
         ok = new Map([...ok, ...fixed.ok]); problems = fixed.problems
       }
       for (const [blockId, text] of ok) stored.items[blockId] = { h: hashes.get(blockId)!, t: text }
       plan.issues = [...plan.issues.filter((p) => !wanted.has(p.id)), ...problems]
+    }
+    for (let k = plan.position; k < plan.segments.length; k++) {
+      const segment = plan.segments[k]
+      publish({ current: segment.title, done: k })
+      const wanted = new Map(segment.ids.filter((blockId) => sources.has(blockId)).map((blockId) => [blockId, sources.get(blockId)!]))
+      await translate(translateMessage(k + 1, plan.segments.length, segment.title, [...wanted]), wanted)
       plan.position = k + 1
       save()
       publish({ done: k + 1, issues: plan.issues.length })
     }
-    publish({ status: 'done', current: undefined, detail: undefined, finishedAt: Date.now(), done: plan.segments.length })
+    // One last pass for every block still without a translation, in batches the model can keep straight.
+    const missing = units(blocks).filter((unit) => !stored.items[unit.id] || stored.items[unit.id].h !== unit.hash).map((unit) => unit.id)
+    for (let i = 0; i < missing.length; i += 8) {
+      const wanted = new Map(missing.slice(i, i + 8).map((blockId) => [blockId, sources.get(blockId)!]))
+      publish({ current: `补译 ${Math.min(i + 8, missing.length)} / ${missing.length} 块` })
+      await translate(fillMessage([...wanted]), wanted)
+      save()
+      publish({ issues: plan.issues.length })
+    }
+    publish({ status: 'done', current: undefined, detail: undefined, finishedAt: Date.now(), done: plan.segments.length, issues: plan.issues.length })
   }
 }

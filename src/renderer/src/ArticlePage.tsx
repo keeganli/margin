@@ -4,7 +4,7 @@ import type { Article, ArticleContent, Translations } from '../../shared/article
 import { buildBlocks } from '../../shared/blocks'
 import type { ReadingAnchor, ReadingPosition } from '../../shared/reading-position'
 import type { Settings, TranslationView } from '../../shared/settings'
-import type { EngineStatus, StudyNotes, Thread } from '../../shared/study'
+import { studyReady, type EngineStatus, type StudyNotes, type Thread } from '../../shared/study'
 import { api, errorText } from './api'
 import { GeneralPanel, Margin, ThreadDialog, type Draft } from './Margin'
 import { Reader, type ReaderHandle } from './Reader'
@@ -54,7 +54,7 @@ function StudyGate({ article, onHome, onError }: { article: Article; onHome: () 
 }
 
 export function ArticlePage({ article, settings, engines, sidebar, initialScroll, onScroll, onSettings, onToggleSidebar, onHome, onError, handle, dark }: Props) {
-  const ready = article.status === 'ready' && article.study?.status === 'done'
+  const ready = article.status === 'ready' && studyReady(article.study)
   const [content, setContent] = useState<ArticleContent | null>(null)
   const [translations, setTranslations] = useState<Translations>({})
   const [notes, setNotes] = useState<StudyNotes | null>(null)
@@ -78,6 +78,9 @@ export function ArticlePage({ article, settings, engines, sidebar, initialScroll
     }).catch((e) => { if (live) onError(errorText(e)) })
     return () => { live = false }
   }, [id, ready, onError])
+  // A top-up writes new translations; pull them in when it finishes.
+  const finished = article.study?.status === 'done' ? article.study.finishedAt : undefined
+  useEffect(() => { if (ready && finished) api.translation(id).then(setTranslations).catch(() => {}) }, [id, ready, finished])
   // Streamed answers arrive as events for any thread of this article.
   useEffect(() => api.onThreadEvent((event) => {
     if (event.articleId !== id) return
@@ -140,6 +143,9 @@ export function ArticlePage({ article, settings, engines, sidebar, initialScroll
           <strong className="title">{article.title}</strong>
           <div className="segmented" role="group" aria-label="阅读视图">{views.map(([mode, label]) => (
             <button key={mode} className={settings.reading.view === mode ? 'on' : ''} title={`${label}（${displayCombo(settings.shortcuts.cycleView)} 切换）`} onClick={() => setReading({ view: mode })}>{label}</button>))}</div>
+          {(article.study?.issues ?? 0) > 0 && (article.study?.status === 'done' || article.study?.status === 'failed') && <button className="tbtn warn" title="这些块的译文没有通过检查，只显示原文。补译只处理这些块，期间可以照常阅读。"
+            onClick={() => api.startStudy(id).catch((e) => onError(errorText(e)))}><Sparkles size={14} />{article.study!.issues} 块未译 · 补译</button>}
+          {['queued', 'reading', 'translating'].includes(article.study?.status ?? '') && <span className="tbtn busy"><Sparkles size={14} />{article.study?.current ?? '补译中'}…</span>}
           <button className={`tbtn${settings.reading.guidesCollapsed ? '' : ' on'}`} title="显示 / 收起各节 AI 导读" onClick={() => setReading({ guidesCollapsed: !settings.reading.guidesCollapsed })}><BookOpenText size={15} />导读</button>
           <button className="icon" title={`查找 (${displayCombo(settings.shortcuts.find)})`} onClick={() => reader.current?.find()}><Search size={15} /></button>
           <button className="icon" title="导出 Markdown（含译文和批注）" onClick={() => api.exportMarkdown(id).catch((e) => onError(errorText(e)))}><Download size={15} /></button>

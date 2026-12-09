@@ -37,7 +37,7 @@ const timed = { id: engineId, turn: async (input) => {
 const engines = { get: () => timed, options: async () => ({ model, effort }) }
 const states = new Map()
 const settings = () => ({ ...defaultSettings.ai, engine: engineId })
-const study = new Study({ blocks: () => blocks, title: () => 'Attention Is All You Need', folder: () => join(root, id), exists: () => true, state: (k) => states.get(k), setState: (k, v) => states.set(k, v) }, engines, settings)
+const study = new Study({ blocks: () => blocks, title: () => process.env.TITLE ?? 'Paper', folder: () => join(root, id), exists: () => true, state: (k) => states.get(k), setState: (k, v) => states.set(k, v) }, engines, settings)
 const began = Date.now()
 study.start(id)
 while (!['done', 'failed', 'paused'].includes(states.get(id)?.status)) await new Promise((r) => setTimeout(r, 500))

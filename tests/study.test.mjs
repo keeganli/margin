@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { buildBlocks } from '../src/shared/blocks.ts'
 import { placeCards } from '../src/shared/margin-layout.ts'
 import { defaultSettings } from '../src/shared/settings.ts'
-import { mathPattern, sameMath, units } from '../src/shared/translate.ts'
+import { mathPattern, missingMath, sameMath, units } from '../src/shared/translate.ts'
+import { strongMarks } from '../src/shared/emphasis.ts'
 import { EngineFatal } from '../src/main/engines/types.ts'
 import { parseNotes, parseTranslation } from '../src/main/study/parse.ts'
 import { paperText, segments, segmentTarget } from '../src/main/study/plan.ts'
@@ -51,7 +52,27 @@ test('translation output: markers, duplicates, empties and formulas are checked 
   assert.equal(table.ok.get('b-t'), '表 1：结果。', 'a copied table is dropped from a caption translation')
   assert.equal(parseTranslation('<<b-h>>\n## 3 模型结构', new Map([['b-h', '3 Model Architecture']])).ok.get('b-h'), '3 模型结构')
   assert.ok(sameMath('$$a + b$$ and \\(x\\)', '\\(x\\) 和 $$a+b$$'))
-  assert.ok(!sameMath('$a$ $b$', '$a$'))
+  assert.ok(!sameMath('$a_1$ $b_2$', '$a_1$'))
+})
+
+test('formula checks ignore prose the parser wrapped in $…$, and catch answers shifted onto another block', () => {
+  // Seen in a real paper: "$( i . e .$" is a parsing artefact the model rightly unwraps.
+  assert.deepEqual(missingMath('tokens $( i . e .$ ids) $\\mathbf { c } _ { i }$', '（即标识符）$\\mathbf{c}_{i}$'), [])
+  assert.equal(missingMath('$x_1$ and $y$', '只有 y').length, 1, 'a real formula still has to survive')
+  const wanted = new Map([['b-p', 'Given the empirical successes of Transformer architectures in sequence modeling, backbones are adopted.'], ['b-q', 'where $\\mathbf{y}$ is the output.']])
+  const shifted = parseTranslation('<<b-p>>\n$$ P(\\mathbf{y}) = \\prod_t p_t $$\n<<b-q>>\n其中 $\\mathbf{y}$ 是输出，$\\mathbf{X}$ 是输入。', wanted)
+  assert.deepEqual(shifted.problems.map((p) => p.id), ['b-p', 'b-q'])
+  assert.match(shifted.problems[0].reason, /只有公式/)
+  assert.match(shifted.problems[1].reason, /原文没有的公式/)
+  assert.equal(parseTranslation('<<b-p>>\n[公式缺失？]', new Map([['b-p', wanted.get('b-p')]])).problems.length, 1)
+  assert.equal(parseTranslation('<<b-n>>\n*通讯作者：A。', new Map([['b-n', '\\*Corresponding author: A.']])).ok.get('b-n'), '\\*通讯作者：A。')
+})
+
+test('bold next to Chinese punctuation renders as bold, code and unpaired stars are left alone', () => {
+  assert.equal(strongMarks('**问题定义。**遵循近期研究'), '<strong>问题定义。</strong>遵循近期研究')
+  assert.equal(strongMarks('(i) **结构位置**：通过深度'), '(i) <strong>结构位置</strong>：通过深度')
+  assert.equal(strongMarks('标记“*”表示显著 and `a**b**c`'), '标记“*”表示显著 and `a**b**c`')
+  assert.equal(strongMarks('**跨\n行**'), '**跨\n行**')
 })
 
 test('read-through notes accept fenced or bare JSON and drop unknown section ids', () => {
@@ -86,8 +107,8 @@ function scriptedEngine(script = {}) {
         return { text: `\`\`\`json\n${JSON.stringify({ thread: '主线', sections: [{ id: heading, guide: '引言导读' }], glossary: [], symbols: [] })}\n\`\`\``, reasoning: '', usage: { input: 1000, output: 50, cached: 0 } }
       }
       const ids = [...input.user.matchAll(/b-[a-z0-9]+(?:-\d+)?/g)].map((m) => m[0])
-      const bad = script.bad && !input.user.startsWith('以下块') ? script.bad : []
-      return { text: ids.map((id) => `<<${id}>>\n${bad.includes(id) ? '' : `译文 ${id} ${keepMath(id)}`.trim()}`).join('\n\n'), reasoning: '', usage: { input: 2000, output: 100, cached: 1500 } }
+      const bad = script.bad && !input.user.startsWith('以下') ? script.bad : []
+      return { text: ids.map((id) => `<<${id}>>\n${bad.includes(id) ? '' : `译文 ${id} ${sourceOf.get(id) ?? keepMath(id)}`.trim()}`).join('\n\n'), reasoning: '', usage: { input: 2000, output: 100, cached: 1500 } }
     },
   }
   return { engine, calls }
@@ -145,6 +166,53 @@ test('blocks that fail validation get one repair request; the rest are kept and 
   assert.ok(repair, 'a repair turn was sent')
   assert.deepEqual([...repair.user.matchAll(/b-[a-z0-9]+(?:-\d+)?/g)].map((m) => m[0]), [target])
   assert.match(study.translations(h.id)[target], new RegExp(`^译文 ${target}`))
+})
+
+test('blocks still missing after their segment get a final fill pass, and a finished study with gaps can be topped up', async (t) => {
+  const h = host(t)
+  const target = segments(h.blocks)[1].ids[0]
+  const refuse = true
+  const { engine, calls } = scriptedEngine({ bad: [target] })
+  const original = engine.turn
+  engine.turn = async (input) => {
+    const result = await original(input)
+    // The repair answer is also bad for this block until the fill pass.
+    if (refuse && input.user.startsWith('以下块')) return { ...result, text: result.text.replace(new RegExp(`<<${target}>>\\n[^<]*`), `<<${target}>>\n`) }
+    return result
+  }
+  const study = new Study(h.study, fakeEngines(engine), settings, async () => {})
+  study.start(h.id)
+  await until(() => h.states.get(h.id)?.status === 'done')
+  const fill = calls.find((call) => call.user.startsWith('以下 1 块此前没有'))
+  assert.ok(fill, 'a fill request was sent for the block')
+  assert.ok(fill.user.includes(`<<${target}>>\n${sourceOf.get(target)}`), 'the fill request carries the source text')
+  assert.ok(study.translations(h.id)[target])
+  assert.equal(h.states.get(h.id).issues, 0)
+  // A finished study with gaps is topped up and stays readable meanwhile.
+  h.states.set(h.id, { ...h.states.get(h.id), issues: 1 })
+  const stored = JSON.parse(readFileSync(join(h.root, h.id, 'translation.json'), 'utf8'))
+  delete stored.items[target]; writeFileSync(join(h.root, h.id, 'translation.json'), JSON.stringify(stored))
+  const finishedAt = h.states.get(h.id).finishedAt
+  study.start(h.id)
+  assert.equal(h.states.get(h.id).finishedAt, finishedAt)
+  await until(() => h.states.get(h.id)?.status === 'done' && h.states.get(h.id).issues === 0)
+  assert.ok(study.translations(h.id)[target], 'the gap was filled')
+  const sent = calls.length
+  study.start(h.id)
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(calls.length, sent, 'a complete study is not restarted')
+})
+
+test('each translation request carries the source text of exactly the blocks it asks for', async (t) => {
+  const h = host(t)
+  const { engine, calls } = scriptedEngine()
+  const study = new Study(h.study, fakeEngines(engine), settings, async () => {})
+  study.start(h.id)
+  await until(() => h.states.get(h.id)?.status === 'done')
+  const first = segments(h.blocks)[0]
+  const request = calls.find((call) => call.user.startsWith('翻译第 1 '))
+  assert.deepEqual([...request.user.matchAll(/<<(b-[a-z0-9-]+)>>/g)].map((m) => m[1]), first.ids)
+  assert.ok(request.user.includes(sourceOf.get(first.ids[0])))
 })
 
 test('pausing stops after the current request; starting again continues from the next segment', async (t) => {

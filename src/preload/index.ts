@@ -25,6 +25,7 @@ const api: MarginAPI = {
   studyNotes: call('study:notes'),
   startStudy: call('study:start'),
   pauseStudy: call('study:pause'),
+  restartStudy: call('study:restart'),
   threads: call('thread:list'),
   createThread: call('thread:create'),
   reply: call('thread:reply'),

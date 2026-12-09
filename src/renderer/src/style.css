@@ -55,6 +55,8 @@ kbd { font: 11px var(--font-ui); color: var(--faint); border: 1px solid var(--li
 .icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: var(--muted) } .icon:hover, .icon.on { background: var(--hover); color: var(--text) }
 .tbtn { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 7px; color: var(--muted); font-size: 12.5px; white-space: nowrap }
 .tbtn:hover { background: var(--hover); color: var(--text) } .tbtn.on { background: var(--accent-soft); color: var(--accent) }
+.tbtn.warn { color: #9a6400; background: #fbefc4 } .tbtn.warn:hover { background: #f8e39a; color: #6b4600 } [data-theme='dark'] .tbtn.warn { color: #f2c94c; background: #d9b83a26 }
+.tbtn.busy { color: var(--accent); cursor: default } .tbtn.busy:hover { background: none; color: var(--accent) }
 
 /* Shell: title bar with the pinned library tab and article tabs */
 .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden }

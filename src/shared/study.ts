@@ -29,7 +29,8 @@ export type StudyState = {
   /** Blocks whose translation never passed validation; they show the original only. */
   issues?: number
 }
-export const studyReady = (study?: StudyState) => study?.status === 'done'
+/** Readable once a study has finished, also while it is topping up missing blocks afterwards. */
+export const studyReady = (study?: StudyState) => study?.status === 'done' || (Boolean(study?.finishedAt) && study?.status !== 'stale')
 export const studyActive = (study?: StudyState) => study?.status === 'queued' || study?.status === 'reading' || study?.status === 'translating'
 
 /** What the read-through produces. Section guides are shown under headings. */
